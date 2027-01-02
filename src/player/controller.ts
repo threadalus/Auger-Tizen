@@ -333,6 +333,8 @@ export type PlaybackView =
           /** `status`, `cueCount` and `instant` expose why the layer is empty: no sidecar, still loading, failed, or ready at this clock reading. */
           readonly captions?: CaptionsOverlayView | undefined;
           readonly skipMarker?: SkipMarker | undefined;
+          /** Active skip markers at the current position, ordered intro > recap > credits. */
+          readonly skipMarkers?: readonly SkipMarker[] | undefined;
           readonly markers?: readonly TimelineMarker[] | undefined;
           /** The scheduled file on screen and its width over height, for the channel's logo. */
           readonly picture?: { readonly fileId: string; readonly aspect: number | undefined };
@@ -417,6 +419,8 @@ export interface PlayerControls {
     dismissBufferingPill(): boolean;
     /** A skip pill is on screen: a buffering pill waits for it, as Apple's does. */
     setSkipPillShown(shown: boolean): void;
+    /** Player controls are visible on screen (without a HUD menu or Up Next): keeps Return to <title> alive past 30 s. */
+    setControlsVisible(visible: boolean): void;
     /** A language landed: send the current playback view again, so the names built into it read in that language. */
     refreshView(): void;
 }
@@ -1675,6 +1679,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (attempt === undefined || attempt.skipPillShown === shown) return;
         attempt.skipPillShown = shown;
         this.syncBuffering(attempt);
+    }
+
+    setControlsVisible(visible: boolean): void {
+        this.upNext.setControlsVisible(visible);
     }
 
     selectQuality(preference: string): void {
@@ -4186,15 +4194,21 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const party = this.party.view(attempt);
         const watchParty = party !== undefined;
         const video = videoOptions(this.deps.avplay.setSpeed !== undefined, this.deps.avplay.setDisplayMethod !== undefined, plan.streamProtocol);
-        const skipMarker = frozen || party?.canSeek === false
-            ? undefined
-            : markerAt(
-                (attempt.markers?.segments ?? []).filter(
-                    marker => marker.kind === "recap" ? watchParty || !attempt.skipRecap
-                        : marker.kind !== "intro" || attempt.introMode === "ask" || (watchParty && attempt.introMode === "always"),
-                ),
-                attempt.sourceSeconds,
-            );
+        const skipMarkers: SkipMarker[] = [];
+        if (!frozen && party?.canSeek !== false && attempt.request.tvReceivedAt === undefined) {
+            const segments = attempt.markers?.segments ?? [];
+            const candidates: readonly ["intro" | "recap" | "credits", boolean][] = [
+                ["intro", attempt.introMode === "ask" || (watchParty && attempt.introMode === "always")],
+                ["recap", watchParty || !attempt.skipRecap],
+                ["credits", watchParty || !attempt.skipCredits],
+            ];
+            for (const [kind, eligible] of candidates) {
+                if (!eligible) continue;
+                const active = markerAt(segments.filter(marker => marker.kind === kind), attempt.sourceSeconds);
+                if (active !== undefined) skipMarkers.push(active);
+            }
+        }
+        const skipMarker = skipMarkers[0];
         const { width, height } = plan.source;
         const detail = attempt.hud.metadata;
         const episode = attempt.hud.channelEpisode ?? (attempt.request.tvReceivedAt !== undefined && detail?.type === "episode" && detail.id === attempt.request.contentId ? detail : undefined);
@@ -4240,6 +4254,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             previewKey: frozen ? undefined : attempt.previewKey,
             captions: attempt.subtitles.captionsView(plan, attempt.hidden || attempt.restoring || frozen),
             skipMarker,
+            ...(skipMarkers.length > 0 ? { skipMarkers } : {}),
             markers: attempt.markers?.segments,
             ...(this.deps.channel ? { picture: { fileId: plan.effectiveMediaFileId, aspect: width && height ? width / height : undefined } } : {}),
             undoSkipSeconds: attempt.undoSkip ?? attempt.pendingSkipUndo,

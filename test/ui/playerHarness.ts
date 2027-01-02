@@ -149,6 +149,7 @@ const controls: PlayerControls = {
     setSkipPillShown: (shown) => {
         skipPillShown = shown;
     },
+    setControlsVisible: () => {},
     // Not a command either: a late language asks for it, and these stubs have no names built in to send again.
     refreshView: () => { refreshes++; },
 };

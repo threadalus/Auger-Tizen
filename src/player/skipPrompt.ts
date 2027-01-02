@@ -1,10 +1,10 @@
-// The Skip Intro and Watch Intro offers' timer, ported from silo-apple `IntroSkipPrompt` (`.skip` and `.undo`).
+// The Skip Intro, Skip Recap, Skip Credits and Watch Intro offers' timer, ported from silo-apple `IntroSkipPrompt` (`.skip` and `.undo`).
 // The `always` skip itself belongs to the controller, which owns the seek.
 
 import type { Clock } from "../api/clock.ts";
 
 /** The spec's INTRO_PROMPT_SECONDS. */
-export const SKIP_PROMPT_MS = 5000;
+export const SKIP_PROMPT_MS = 10000;
 /** The spec's PLAYBACK_PAUSE_GRACE_MS: a stall shorter than this is a rebuffer and leaves the timer alone. */
 export const SKIP_PAUSE_GRACE_MS = 1500;
 
@@ -25,15 +25,17 @@ export interface SkipFill {
 export class SkipPrompt {
     /** Intros decided in this playback. A decided intro is never offered again, even after scrubbing back into it. */
     private readonly resolved = new Set<string>();
-    /** The intro whose offer timed out while the playhead is still inside it: no re-offer until the playhead leaves. */
+    /** The intro whose offer timed out while the playhead is still inside it: returns untimed while controls are up, resets when leaving. */
     private expiredKey: string | undefined;
     private active: string | undefined;
     private activeKind: SkipKind = "skip";
+    private activeTimed = true;
     private remainingMs = SKIP_PROMPT_MS;
-    /** Clock time the timer runs out; undefined while a pause holds it. */
+    /** Clock time the timer runs out; undefined while a pause holds it or the pill is untimed. */
     private deadline: number | undefined;
     private remainingAtStall: number | undefined;
     private activity: SkipActivity = "paused";
+    private controlsVisible = false;
     private cancelExpiry: (() => void) | undefined;
     private cancelGrace: (() => void) | undefined;
     private revision = 0;
@@ -50,23 +52,29 @@ export class SkipPrompt {
         return this.active !== undefined;
     }
 
+    get timed(): boolean {
+        return this.active !== undefined && this.activeTimed;
+    }
+
     get kind(): SkipKind | undefined {
         return this.active === undefined ? undefined : this.activeKind;
     }
 
     get fill(): SkipFill {
+        if (!this.activeTimed) return { elapsedMs: SKIP_PROMPT_MS, running: false, revision: this.revision };
         // While the timer runs the deadline is the truth: remainingMs is only what the last arm or freeze set.
         const remainingMs = this.deadline === undefined ? this.remainingMs : Math.max(0, this.deadline - this.clock.now());
         return { elapsedMs: SKIP_PROMPT_MS - remainingMs, running: this.deadline !== undefined, revision: this.revision };
     }
 
     /**
-     * `key` identifies the intro the playhead is inside, or is undefined outside one (and in `never` and `always`).
+     * `key` identifies the marker the playhead is inside, or is undefined outside one (and in `never` and `always`).
      * For `undo` it identifies the skip just made, which the pill outlives: the playhead has already left the intro.
      * The two kinds use distinct keys.
      */
-    update(key: string | undefined, activity: SkipActivity, kind: SkipKind = "skip"): void {
+    update(key: string | undefined, activity: SkipActivity, kind: SkipKind = "skip", controlsVisible = false): void {
         this.activity = activity;
+        this.controlsVisible = controlsVisible;
         if (key === undefined) {
             this.expiredKey = undefined;
             this.clear();
@@ -76,8 +84,17 @@ export class SkipPrompt {
             this.expiredKey = undefined;
             this.clear();
         }
-        if (this.resolved.has(key) || key === this.expiredKey) {
+        if (this.resolved.has(key)) {
             this.clear();
+            return;
+        }
+        // IntroSkipPrompt.swift:215-225: a timed-out `ask` offer returns untimed while controls are up and hides with them.
+        if (key === this.expiredKey) {
+            if (controlsVisible && kind === "skip") {
+                if (this.active === undefined || this.activeTimed) this.showUntimed(key);
+            } else {
+                this.clear();
+            }
             return;
         }
         if (this.active !== undefined) {
@@ -88,16 +105,30 @@ export class SkipPrompt {
         if (activity !== "playing") return;
         this.active = key;
         this.activeKind = kind;
+        this.activeTimed = true;
         this.arm(SKIP_PROMPT_MS);
     }
 
     /** Nothing is playing (loading, reconnecting, replanning) but the content is the same: a stall, so the timer freezes after the grace. */
     stall(): void {
         this.activity = "stalled";
-        if (this.active !== undefined) this.follow();
+        this.controlsVisible = false;
+        if (this.active !== undefined) {
+            if (!this.activeTimed) this.clear();
+            else this.follow();
+        }
     }
 
-    /** Select or Back: the intro is decided and the pill goes. False when no pill was showing. */
+    /** Back while a timed pill is showing: resolves the range and hides the pill. Untimed pills do not claim Back. */
+    dismiss(): boolean {
+        if (this.active === undefined || !this.activeTimed) return false;
+        this.resolved.add(this.active);
+        this.expiredKey = undefined;
+        this.clear();
+        return true;
+    }
+
+    /** Select on either a timed or untimed pill: the range is decided and the pill goes. False when no pill was showing. */
     resolve(): boolean {
         if (this.active === undefined) return false;
         this.resolved.add(this.active);
@@ -137,6 +168,7 @@ export class SkipPrompt {
 
     /** A pause freezes the timer and play continues it. A stall holds the expiry for the grace window, then freezes. */
     private follow(): void {
+        if (!this.activeTimed) return;
         const deadline = this.deadline;
         switch (this.activity) {
             case "playing":
@@ -169,12 +201,30 @@ export class SkipPrompt {
         }
     }
 
-    /** An `undo` the viewer let run out is decided, as in Apple; a `skip` offer only waits for the playhead to leave the intro. */
+    /** The `ask` offer after its timer: no timer, nothing to freeze. */
+    private showUntimed(key: string): void {
+        this.cancelTimers();
+        this.remainingAtStall = undefined;
+        this.active = key;
+        this.activeKind = "skip";
+        this.activeTimed = false;
+        this.remainingMs = 0;
+        this.deadline = undefined;
+        this.revision++;
+    }
+
+    /** An `undo` the viewer let run out is decided, as in Apple; a `skip` offer stays untimed while controls are up, else waits for them or for leaving the range. */
     private expire(): void {
         if (this.active === undefined) return;
-        if (this.activeKind === "undo") this.resolved.add(this.active);
-        else this.expiredKey = this.active;
-        this.clear();
+        if (this.activeKind === "undo") {
+            this.resolved.add(this.active);
+            this.clear();
+        } else {
+            const key = this.active;
+            this.expiredKey = key;
+            if (this.controlsVisible) this.showUntimed(key);
+            else this.clear();
+        }
         this.expired();
     }
 
@@ -189,6 +239,7 @@ export class SkipPrompt {
         this.cancelTimers();
         this.remainingAtStall = undefined;
         this.active = undefined;
+        this.activeTimed = true;
         this.deadline = undefined;
     }
 }

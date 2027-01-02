@@ -88,8 +88,8 @@ export interface Scrub {
     /** A seek asked for that the player has not shown yet. */
     pendingTarget: number | undefined;
     cancel(returnHeldResume?: boolean): void;
-    /** Left or Right went down. `hiddenOrigin`: with the controls hidden. */
-    press(direction: Arrow, event: KeyboardEvent, hiddenOrigin?: boolean): void;
+    /** Left or Right went down. `hiddenOrigin`: with the controls hidden. `holdSeeks`: hold runs HoldSeekIndicator instead of timeline auto-seek (hidden controls or focused skip pill). */
+    press(direction: Arrow, event: KeyboardEvent, hiddenOrigin?: boolean, holdSeeks?: boolean): void;
     /** Left or Right came up before its hold began, or while one runs. */
     release(direction: "left" | "right"): void;
     /** Forgets a press whose hold has not begun. */
@@ -169,7 +169,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         render();
     };
 
-    const stepSkip = (direction: "backward" | "forward", hidden = false): void => {
+    const stepSkip = (direction: "backward" | "forward", hidden = false, moveFocus = !hidden): void => {
         const view = host.skipView();
         if (view === undefined || !canSeek() || timeline || holdSeeking) return;
         const base = seekPreview ?? pendingSkipTarget ?? view.positionSeconds;
@@ -177,7 +177,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         // LiveChannelSeek.canSkipForward allows five seconds of natural delay at live.
         const limit = host.livePosition && (forward ? host.livePosition() - base <= 5 : base < 1);
         host.showTimeline(hidden, limit ? forward ? "tv.player.live" : "tv.player.rewindUnavailable" : undefined);
-        if (!hidden) host.focusBar();
+        if (moveFocus) host.focusBar();
         if (limit) return render();
 
         const now = clock.now();
@@ -361,7 +361,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         get pendingTarget() { return pendingSkipTarget; },
         set pendingTarget(seconds) { pendingSkipTarget = seconds; },
         cancel: cancelScrub,
-        press(key, event, hidden = false) {
+        press(key, event, hidden = false, holdSeeks = hidden) {
             if (!host.skipView() || !canSeek()) return;
             const step = key === "left" ? -1 : 1;
             const direction = key === "left" ? "backward" : "forward";
@@ -369,10 +369,10 @@ export function mountScrub(host: ScrubHost): Scrub {
                 if (holdSeeking) adjustHoldSeekRate(step);
                 else if (autoRate !== 0) adjustAutoRate(step);
                 else if (timeline) stepTimeline(step * (live()?.seekIntervals[direction] ?? 0));
-                else stepSkip(direction, hidden);
+                else stepSkip(direction, hidden, !holdSeeks);
             }, () => {
                 if (autoRate !== 0) return;
-                if (hidden) startHoldSeek(key === "right");
+                if (holdSeeks) startHoldSeek(key === "right");
                 else startAutoSeek(step);
             });
         },

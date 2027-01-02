@@ -130,7 +130,7 @@ for (const language of ["de", "ar"]) {
     test(`the end-of-playback card reads Apple's words in ${language} in every state`, async () => {
         const page = await open(language);
         const card = async (): Promise<[string | null, string | null]> => [await page.locator(".player-next-up .player-title").textContent(), await page.locator(".player-next-up .player-error-text").textContent()];
-        const completion = (state: "finalizing" | "resolving" | "ready" | "failed", status: MessageKey, extra: { shuffle?: true; failure?: "session"; episode?: true; finishedTitle?: string } = {}): PlaybackView => ({ phase: "completion", status, state, next: undefined, retryable: state === "failed", ...extra });
+        const completion = (state: "finalizing" | "resolving" | "ready" | "failed", status: MessageKey, extra: { shuffle?: true; failure?: "session"; episode?: true; finishedTitle?: string; deck?: readonly { contentId: string; fileId: string; title: string; startSeconds: number }[] } = {}): Extract<PlaybackView, { phase: "completion" }> => ({ phase: "completion", status, state, next: undefined, retryable: state === "failed", ...extra });
         try {
             for (const state of ["finalizing", "resolving"] as const) {
                 await show(page, completion(state, "upNext.headingEnded"));
@@ -147,9 +147,16 @@ for (const language of ["de", "ar"]) {
             // silo-apple 199deab1 finishedMessage: a finished movie with no On Deck gets no message, and the headline names what finished.
             await show(page, completion("ready", "upNext.headingFinished", { finishedTitle: "Andor" }));
             assert.deepEqual(await card(), [text("upNext.finishedTitle", language, { title: "Andor" }), ""]);
+            const deck = [{ contentId: "movie:1", fileId: "9", title: "Bright", startSeconds: 0 }];
+            await show(page, { ...completion("ready", "upNext.headingFinished", { finishedTitle: "Andor" }), deck });
+            assert.deepEqual(await card(), [text("upNext.finishedTitle", language, { title: "Andor" }), text("upNext.pickFromOnDeck", language)]);
+            await show(page, { ...completion("ready", "upNext.headingFinished", { episode: true }), deck });
+            assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.noNextOnDeck", language)]);
+            await show(page, { ...completion("failed", "upNext.headingFinished"), deck });
+            assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.lookupFailed", language)]);
             await show(page, completion("ready", "upNext.headingFinished", { shuffle: true }));
             assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.shuffleDone", language)]);
-            for (const key of ["upNext.finding", "upNext.picking", "upNext.endOfPlayback", "upNext.lookupFailedAlone", "upNext.noNext", "upNext.shuffleDone", "upNext.finishedTitle", "errors.apple.playback.invalidSample"] as const) {
+            for (const key of ["upNext.finding", "upNext.picking", "upNext.endOfPlayback", "upNext.lookupFailed", "upNext.lookupFailedAlone", "upNext.noNext", "upNext.noNextOnDeck", "upNext.pickFromOnDeck", "upNext.shuffleDone", "upNext.finishedTitle", "errors.apple.playback.invalidSample"] as const) {
                 assert.notEqual(catalog(language)[key], undefined, `${key} ships in ${language}`);
             }
         } finally { await page.close(); }
@@ -455,9 +462,34 @@ test("in Arabic the player mirrors, and only the transport, the scrubber and its
         for (const selector of [".player-transport", ".player-bar", ".player-time"]) assert.equal(await direction(page, selector), "ltr", selector);
         assert.ok(await center(page, '[data-focus="pause"]') < await center(page, '[data-focus="subtitles"]') && await center(page, '[data-focus="subtitles"]') < await center(page, '[data-focus="audio"]'));
         assert.ok(await center(page, ".player-time-elapsed") < await center(page, ".player-time-remaining"), "elapsed on the left, remaining on the right");
-        assert.ok(await center(page, ".player-skip") < MIDDLE, "the skip pill takes the bottom-leading corner, on the left");
+        assert.ok(await center(page, ".player-skip") < MIDDLE, "the skip pill takes the bottom-trailing corner, on the left");
+        assert.ok(await center(page, '[data-focus="pause"]') > MIDDLE, "in Arabic the LTR transport cluster aligns to the physical right edge");
+        assert.ok(await page.locator(".player-skip").evaluate(skip => {
+            const transport = document.querySelector(".player-transport")!;
+            const buttons = Array.from(transport.querySelectorAll<HTMLElement>("button")).filter(b => !b.hidden);
+            const leftMostTransport = Math.min(...buttons.map(b => b.getBoundingClientRect().left));
+            return skip.getBoundingClientRect().right < leftMostTransport;
+        }), "skip pill and transport row do not overlap in Arabic");
         assert.ok(await center(page, ".player-buffering") < MIDDLE, "the buffering card takes the top-leading corner, on the left");
         for (const selector of [".player-title", ".player-series"]) assert.equal(await page.locator(selector).first().evaluate(node => getComputedStyle(node).unicodeBidi), "plaintext", selector);
+        // Return to <time> also takes the logical trailing corner (physical left in Arabic) without overlapping transport.
+        await show(page, playing({ positionSeconds: 400, hud: { chapters: [{ title: "Start", seconds: 0 }, { title: "Mid", seconds: 400 }], chapterState: "ready", overview: "", stats: { nowPlaying: [], playback: [], stream: [], engine: [] }, speeds: [1], aspects: ["Fit"], speed: 1, aspect: "Fit", busy: false } }));
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.press("Enter");
+        await show(page, playing({ positionSeconds: 0 }));
+        await page.keyboard.press("ArrowUp");
+        const returnTime = page.locator('[data-focus="return-time"]');
+        assert.equal(await returnTime.isVisible(), true);
+        assert.ok(await center(page, '[data-focus="return-time"]') < MIDDLE, "Return to <time> sits on the physical left in Arabic");
+        assert.ok(await returnTime.evaluate(btn => {
+            const pause = document.querySelector('[data-focus="pause"]')!;
+            return btn.getBoundingClientRect().right < pause.getBoundingClientRect().left;
+        }), "Return to <time> clears the right-aligned transport row in Arabic");
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-focus")), "return-time");
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-focus")), "pause");
     } finally { await page.close(); }
 });
 

@@ -331,7 +331,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
                     syncSubtitle: noop, resetSubtitleTiming: noop, selectSecondarySubtitle: noop, subtitleTool: noop,
                     seekThumbnail: async () => undefined,
                     selectBufferingPrimary: noop, selectBufferingKeep: noop, dismissBufferingPill: () => false,
-                    setSkipPillShown: noop, refreshView: noop,
+                    setSkipPillShown: noop, setControlsVisible: noop, refreshView: noop,
                 };
                 const listeners = new Set<() => void>();
                 const hub = {

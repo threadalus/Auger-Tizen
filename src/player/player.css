@@ -352,14 +352,13 @@
 }
 
 /*
- * Apple TVIntroSkipPill and TVPlayerControls.segmentSkipLayer (TVPlayerControls.swift:96-98, 114-119, 132, 435, 512).
- * tvOS adds its 80 px side and 60 px top and bottom safe area to each layer's own padding, so the shared inset is
- * 300 px (240 + 60) with controls up and 156 px (96 + 60) when hidden.
+ * Apple TVIntroSkipPill and TVPlayerCornerPlace (TVPlayerControls.swift:395, 757-766; TVPlayerChrome.swift:6-16):
+ * all skip pills share the 72 px dark capsule at trailing 80 px, bottom 138 px (open and hidden), rising to 396 px with the shelf.
  */
 .player-button.player-skip {
     position: absolute;
-    inset-inline-end: 160px;
-    bottom: 300px;
+    inset-inline-end: 80px;
+    bottom: 138px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -369,7 +368,7 @@
     white-space: nowrap;
     opacity: 1;
     visibility: visible;
-    transition: opacity 200ms ease-out, visibility 0s linear 0s, bottom 220ms ease-out, width 180ms ease-in-out, transform 180ms ease-in-out, box-shadow 180ms ease-in-out, color 180ms ease-in-out, background-color 180ms ease-in-out;
+    transition: opacity 200ms ease-out, visibility 0s linear 0s, bottom 240ms ease-out, transform 180ms ease-in-out, box-shadow 180ms ease-in-out, color 180ms ease-in-out, background-color 180ms ease-in-out;
 }
 
 .player-button.player-skip[hidden] {
@@ -377,7 +376,7 @@
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transition: opacity 200ms ease-out, visibility 0s linear 200ms, bottom 220ms ease-out, width 180ms ease-in-out, transform 180ms ease-in-out, box-shadow 180ms ease-in-out, color 180ms ease-in-out, background-color 180ms ease-in-out;
+    transition: opacity 200ms ease-out, visibility 0s linear 200ms, bottom 240ms ease-out, transform 180ms ease-in-out, box-shadow 180ms ease-in-out, color 180ms ease-in-out, background-color 180ms ease-in-out;
 }
 
 .player-button.player-skip.player-skip-instant,
@@ -385,7 +384,7 @@
     transition: none;
 }
 
-/* Intro: a dark capsule with a ring and a fill that creeps across it as the five-second offer runs out. */
+/* Unified skip capsule (Intro, Watch Intro, Recap, Credits): dark capsule with ring and ten-second countdown fill when timed. */
 .player-skip.player-skip-intro {
     height: 72px;
     padding: 0 40px;
@@ -405,39 +404,9 @@
     box-shadow: inset 0 0 0 3px #ffffff, 0 6px 36px rgba(0, 0, 0, 0.45);
 }
 
-/* Recap and credits: a translucent capsule that turns white when focused. */
-.player-skip.player-skip-segment {
-    gap: 8px;
-    width: 260px;
-    height: 76px;
-    padding: 0;
-    border-radius: 38px;
-    background: rgba(255, 255, 255, 0.1);
-    color: #ffffff;
-    font-size: calc(26px * var(--silo-sf-cap-scale));
-    font-weight: 600;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
-}
-
-.player-skip.player-skip-segment:focus,
-.player-skip.player-skip-segment.player-skip-lit {
-    width: 360px;
-    background: #ffffff;
-    color: #000000;
-    transform: scale(1.025);
-    transform-origin: right bottom;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.24);
-}
-
-.player[dir="rtl"] .player-skip.player-skip-segment:focus,
-.player[dir="rtl"] .player-skip.player-skip-segment.player-skip-lit {
-    transform-origin: left bottom;
-}
-
-/* With the controls hidden, both pills drop to the corner. */
-.player-overlay-hidden ~ .player-skip.player-skip-intro,
-.player-overlay-hidden ~ .player-skip.player-skip-segment {
-    bottom: 156px;
+.player-skip.player-skip-intro:is(:active, [data-pressed]) {
+    transform: scale(0.97);
+    transition: opacity 200ms ease-out, visibility 0s linear 0s, bottom 240ms ease-out, transform var(--silo-fast) ease-out, box-shadow 180ms ease-in-out, color 180ms ease-in-out, background-color 180ms ease-in-out;
 }
 
 .player-skip-track {
@@ -454,7 +423,7 @@
     background: rgba(255, 255, 255, 0.14);
     transform: scaleX(0);
     transform-origin: left center;
-    animation: player-skip-fill 5000ms linear forwards;
+    animation: player-skip-fill 10000ms linear forwards;
 }
 
 .player[dir="rtl"] .player-skip-fill {
@@ -466,37 +435,30 @@
     background: rgba(255, 255, 255, 0.4);
 }
 
+.player-skip.player-skip-intro:is(:active, [data-pressed]) .player-skip-fill {
+    background: rgba(255, 255, 255, 0.6);
+}
+
 @keyframes player-skip-fill {
     to { transform: scaleX(1); }
 }
 
-.player-skip-label,
-.player-skip-glyph {
+.player-skip-label {
     position: relative;
 }
 
-.player-skip-glyph {
-    display: flex;
-}
-
-.player-skip-glyph[hidden],
 .player-skip-track[hidden] {
     display: none;
 }
 
-.player-skip-glyph svg {
-    width: 28px;
-    height: 28px;
-}
-
-/* The muted confirmation above the Watch Intro pill. A sibling of the pill so the focus scale leaves it alone (VStack spacing 10, trailing 24). */
+/* The muted confirmation above the Watch Intro pill. A sibling of the pill so the focus scale leaves it alone (VStack spacing 10, trailing 24 inside the 80 px margin). */
 .player-skip-caption {
     position: absolute;
-    inset-inline-end: 184px;
-    bottom: 382px;
+    inset-inline-end: 104px;
+    bottom: 220px;
     opacity: 1;
     visibility: visible;
-    transition: opacity 200ms ease-out, visibility 0s linear 0s, bottom 220ms ease-out;
+    transition: opacity 200ms ease-out, visibility 0s linear 0s, bottom 240ms ease-out;
     color: rgba(255, 255, 255, 0.72);
     font-size: calc(22px * var(--silo-sf-cap-scale));
     font-weight: 500;
@@ -504,16 +466,12 @@
     pointer-events: none;
 }
 
-.player-overlay-hidden ~ .player-skip-caption {
-    bottom: 238px;
-}
-
 .player-skip[hidden] + .player-skip-caption,
 .player-skip-caption[hidden] {
     display: block;
     opacity: 0;
     visibility: hidden;
-    transition: opacity 200ms ease-out, visibility 0s linear 200ms, bottom 220ms ease-out;
+    transition: opacity 200ms ease-out, visibility 0s linear 200ms, bottom 240ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1047,6 +1005,8 @@
 }
 
 .player-transport { bottom: 138px; display: flex; align-items: center; gap: 14px; }
+/* TVPlayerChrome.swift:73-97: in RTL the LTR transport cluster aligns to the physical right, leaving the physical left for corner pills. */
+.player[dir="rtl"] .player-transport { justify-content: flex-end; }
 .player-transport .player-button {
     --player-symbol-size: 32px;
     --player-symbol-gap: 12px;
@@ -1793,6 +1753,7 @@
     background: rgba(255, 255, 255, 0.14);
     color: #ffffff;
     cursor: pointer;
+    transition: transform var(--silo-fast) ease-out;
 }
 
 /* `xmark` at 20pt bold draws 17px of ink. */
@@ -1806,6 +1767,10 @@
     outline: none;
     background: #ffffff;
     color: #000000;
+}
+
+.player-appearance-close:is(:active, [data-pressed]) {
+    transform: scale(0.96);
 }
 
 .player-appearance-rows {
@@ -3077,8 +3042,8 @@
 .player.shelf-open .player-transport { bottom: 395px; }
 .player.shelf-open .player-time { bottom: 479px; }
 .player.shelf-open .player-bar { bottom: 513px; }
-.player.shelf-open .player-skip { bottom: 395px; inset-inline-end: 80px; }
-.player.shelf-open .player-skip-caption { bottom: 477px; inset-inline-end: 104px; }
+.player.shelf-open .player-skip { bottom: 396px; inset-inline-end: 80px; }
+.player.shelf-open .player-skip-caption { bottom: 478px; inset-inline-end: 104px; }
 .player-shelf {
     position: absolute;
     left: 0;
@@ -3248,7 +3213,7 @@
 .player-button[data-focus="return-time"] {
     position: absolute;
     bottom: 138px;
-    right: 80px;
+    inset-inline-end: 80px;
     z-index: 3;
     display: flex;
     align-items: center;
@@ -3272,7 +3237,7 @@
 [data-focus="return-time"] .player-skip-fill { animation-duration: 6s; }
 [data-focus="return-time"]:focus .player-skip-fill,
 [data-focus="return-time"].return-lit .player-skip-fill { background: rgba(255,255,255,.4); }
-.player.shelf-open [data-focus="return-time"] { bottom: 395px; }
+.player.shelf-open [data-focus="return-time"] { bottom: 396px; }
 
 .shelf-info {
     width: calc(100% - 120px);

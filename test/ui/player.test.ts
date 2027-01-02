@@ -1528,13 +1528,23 @@ test("a focused Show Up Next that hides during playback hands focus to Play/Paus
     } finally { await page.close(); }
 });
 
-test("a focused Show Up Next that hides while Skip Credits is usable hands focus to Play/Pause (#698)", async () => {
+test("a focused Show Up Next that hides while a timed Skip Credits arrives hands focus to the timed pill (#698, P20)", async () => {
     const { page } = await open();
     try {
         await reachUpNext(page);
         await show(page, { ...playing(TRACKS), skipMarker: { kind: "credits", startSeconds: 7000, endSeconds: 7200 }, positionSeconds: 7010 });
         assert.equal(await page.locator(".player-skip").isVisible(), true, "the pill is up");
-        assert.equal(await focused(page), "pause", "the new pill leaves Play/Pause in control");
+        assert.equal(await focused(page), "skip", "a newly arriving timed Skip Credits takes focus over open controls");
+        await page.clock.runFor(4000);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "pause");
+        await page.clock.runFor(4000);
+        await remote(page, UP);
+        await remote(page, UP);
+        assert.equal(await focused(page), "skip");
+        await page.clock.runFor(2000);
+        assert.equal(await page.locator(".player-skip").isVisible(), true, "timed-out Skip Credits stays untimed while controls are open");
+        assert.equal(await focused(page), "pause", "expiring into untimed hands focus back to Play/Pause");
     } finally { await page.close(); }
 });
 
@@ -2687,7 +2697,7 @@ test("Up Next captures remote input, preserves focus and exposes Keep Watching a
         await remote(page, 10252);
         await remote(page, 412);
         await remote(page, 417);
-        assert.deepEqual(await commands(page), ["setPaused true", "setPaused false", "togglePause", "seekBy -10", "seekBy 10"]);
+        assert.deepEqual(await commands(page), ["setPaused true", "setPaused false", "playNext", "seekBy -10", "seekBy 10"]);
         await page.evaluate(() => { window.player.commands.length = 0; });
         await remote(page, RIGHT);
         assert.equal(await focused(page), "keep-watching");
@@ -2706,6 +2716,11 @@ test("Up Next captures remote input, preserves focus and exposes Keep Watching a
         assert.deepEqual(await commands(page), ["keepWatching", "playNext deck-1 new-file"]);
         await remote(page, BACK);
         assert.equal((await commands(page)).at(-1), "keepWatching");
+        // Physical Play/Pause during completion Up Next also plays next immediately (PlayerView.swift:507).
+        await page.evaluate(() => { window.player.commands.length = 0; });
+        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next: candidate, deck: cards });
+        await remote(page, 10252);
+        assert.deepEqual(await commands(page), ["playNext"]);
     } finally { await page.close(); }
 });
 
@@ -2753,25 +2768,32 @@ test("the finished card names the finished title, and Down reaches the first car
     try {
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck, finishedTitle: "The Movie" });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished The Movie");
-        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Pick something to watch next from On Deck.");
         assert.equal(await page.locator(".player-next-card").count(), 2);
         assert.equal(await focused(page), "back", "nothing to play next, so focus starts on Exit Playback");
         await remote(page, DOWN);
         assert.equal(await focused(page), "deck:movie:bright");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["playNext movie:bright 9"]);
+        await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: [], finishedTitle: "The Movie" });
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "", "a finished movie with no On Deck gets no message");
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck, finishedTitle: "Harbor Lights", episode: true });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished Harbor Lights");
-        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "No next episode is available.");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "No next episode is available. Pick something from On Deck instead.");
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: [], finishedTitle: "Harbor Lights", episode: true });
         assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "No next episode is available.");
+        await show(page, { phase: "completion", status: "upNext.headingFinished", state: "failed", retryable: true, next: undefined, deck });
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Couldn't load the next episode. Pick something from On Deck, or go back.");
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "End of playback", "an early end names nothing");
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck, countdown: undefined, status: "More To Watch" } });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "Almost finished", "before the credits nothing is finished yet");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Pick something to watch next from On Deck.");
+        await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck: [], countdown: undefined, status: "Finished", shuffle: true } });
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Nothing else in this shuffle can play.");
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck, countdown: undefined, status: "Finished", finishedTitle: "The Movie" } });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished The Movie", "in the credits the prompt names it");
-        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Pick something to watch next from On Deck.");
     } finally { await page.close(); }
 });
 
@@ -3200,17 +3222,19 @@ const metrics = (page: Page): Promise<{ width: number; height: number; right: nu
     return { width: (node as HTMLElement).offsetWidth, height: (node as HTMLElement).offsetHeight, right: box.right - ((node as HTMLElement).offsetLeft + (node as HTMLElement).offsetWidth), bottom: box.bottom - ((node as HTMLElement).offsetTop + (node as HTMLElement).offsetHeight), background: style.backgroundColor, font: `${style.fontSize}/${style.fontWeight}` };
 });
 
-test("the skip pill says what Apple TV says for an intro, a recap and credits, with no countdown", async () => {
+test("the skip pill says what Apple TV says for an intro, a recap and credits, with no icon", async () => {
     const { page, logs } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
         assert.equal(await pill(page), "Skip Intro");
         assert.equal(await page.locator(".player-skip").getAttribute("aria-label"), "Skip Intro");
+        assert.equal(await page.locator(".player-skip svg").count(), 0);
         await show(page, inMarker(RECAP, 5));
         assert.equal(await pill(page), "Skip Recap");
-        assert.equal(await page.locator(".player-skip svg").count(), 1, "recap and credits carry the forward-end icon");
+        assert.equal(await page.locator(".player-skip svg").count(), 0, "Apple TV draws no icon on any skip pill");
         await show(page, inMarker(CREDITS, 7010));
         assert.equal(await pill(page), "Skip Credits");
+        assert.equal(await page.locator(".player-skip svg").count(), 0);
         await show(page, playing(TRACKS));
         assert.equal(await pill(page), null);
         assert.deepEqual(logs, []);
@@ -3221,10 +3245,6 @@ test("a Select pressed on a disabled Skip stays inert once it enables, and a cha
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
-        assert.equal(await focused(page), "pause");
-        await remote(page, UP);
-        assert.equal(await focused(page), "position");
-        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await page.evaluate(() => document.activeElement?.setAttribute("aria-disabled", "true"));
         await keyEvent(page, "keydown", ENTER);
@@ -3239,21 +3259,31 @@ test("a Select pressed on a disabled Skip stays inert once it enables, and a cha
     } finally { await page.close(); }
 });
 
-test("the Skip Intro offer lasts five seconds, does not return inside the same intro and comes back after leaving it", async () => {
+test("the Skip Intro offer lasts ten seconds, returns untimed when controls open, and comes back timed after leaving it", async () => {
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
-        await page.clock.runFor(4900);
-        await show(page, inMarker(INTRO, 29.9));
+        await page.clock.runFor(9900);
+        await show(page, inMarker(INTRO, 34.9));
         assert.equal(await pill(page), "Skip Intro");
+        assert.equal(await page.locator(".player-skip-track").isVisible(), true);
         await page.clock.runFor(100);
-        assert.equal(await pill(page), null, "the timer alone takes it down");
+        assert.equal(await pill(page), null, "the timer alone takes it down while controls are hidden");
         await show(page, inMarker(INTRO, 40));
         assert.equal(await pill(page), null, "timing out does not re-offer on the spot");
+        // Opening controls inside the timed-out intro brings it back untimed without stealing focus.
+        await remote(page, DOWN);
+        assert.equal(await pill(page), "Skip Intro");
+        assert.equal(await page.locator(".player-skip-track").isVisible(), false, "untimed pill draws no fill");
+        assert.equal(await focused(page), "pause", "untimed pill does not take focus");
+        await remote(page, BACK);
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 1, "Back hides controls instead of dismissing untimed pill");
+        assert.equal(await pill(page), null, "untimed pill hides with controls");
         await show(page, playing(TRACKS));
         await show(page, inMarker(INTRO, 21));
-        assert.equal(await pill(page), "Skip Intro", "re-entering the intro offers it with a full timer");
-        await page.clock.runFor(4900);
+        assert.equal(await pill(page), "Skip Intro", "re-entering the intro offers it with a full ten-second timer");
+        assert.equal(await page.locator(".player-skip-track").isVisible(), true);
+        await page.clock.runFor(9900);
         assert.equal(await pill(page), "Skip Intro");
     } finally { await page.close(); }
 });
@@ -3263,7 +3293,7 @@ test("the Skip Intro timer waits for playback, freezes on pause and rides out a 
     try {
         const paused: PlaybackView = { ...inMarker(INTRO, 25), phase: "paused" };
         await show(page, paused);
-        await page.clock.runFor(8000);
+        await page.clock.runFor(12000);
         assert.equal(await pill(page), null, "nothing is offered while the player is not playing");
         await show(page, inMarker(INTRO, 25));
         await page.clock.runFor(3000);
@@ -3271,17 +3301,17 @@ test("the Skip Intro timer waits for playback, freezes on pause and rides out a 
         await page.clock.runFor(20000);
         assert.equal(await pill(page), "Skip Intro", "a pause freezes the timer");
         await show(page, inMarker(INTRO, 28));
-        await page.clock.runFor(1900);
+        await page.clock.runFor(6900);
         assert.equal(await pill(page), "Skip Intro");
         await page.clock.runFor(100);
-        assert.equal(await pill(page), null, "two seconds were left");
+        assert.equal(await pill(page), null, "seven seconds were left");
         await show(page, playing(TRACKS));
         await show(page, inMarker(INTRO, 21));
         await page.clock.runFor(1000);
         await show(page, { ...inMarker(INTRO, 22), buffering: true });
         await page.clock.runFor(1000);
         await show(page, inMarker(INTRO, 22));
-        await page.clock.runFor(2900);
+        await page.clock.runFor(7900);
         assert.equal(await pill(page), "Skip Intro", "a stall shorter than 1.5 s leaves the deadline where it was");
         await page.clock.runFor(100);
         assert.equal(await pill(page), null);
@@ -3292,22 +3322,29 @@ test("the Skip Intro timer waits for playback, freezes on pause and rides out a 
         await page.clock.runFor(8000);
         assert.equal(await pill(page), "Skip Intro", "a longer stall freezes the timer at what it had left");
         await show(page, inMarker(INTRO, 22));
-        await page.clock.runFor(3900);
+        await page.clock.runFor(8900);
         assert.equal(await pill(page), "Skip Intro");
         await page.clock.runFor(100);
         assert.equal(await pill(page), null);
     } finally { await page.close(); }
 });
 
-test("Skip Recap and Skip Credits stay up for the whole marker window and go when it ends", async () => {
+test("Skip Recap and Skip Credits run the ten-second timer with fill, return untimed with controls, and go when the window ends", async () => {
     const { page } = await open();
     try {
         for (const [marker, label, inside, outside] of [[RECAP, "Skip Recap", 5, 15], [CREDITS, "Skip Credits", 7010, 7200]] as const) {
             await show(page, inMarker(marker, inside));
-            await page.clock.runFor(60000);
+            assert.equal(await pill(page), label);
+            assert.equal(await page.locator(".player-skip-track").isVisible(), true, "Skip Recap and Skip Credits draw the ten-second fill");
+            await page.clock.runFor(9900);
             await show(page, inMarker(marker, inside + 1));
             assert.equal(await pill(page), label);
-            assert.equal(await page.locator(".player-skip-track").isVisible(), false, "only Skip Intro and Watch Intro draw the creeping fill");
+            await page.clock.runFor(100);
+            assert.equal(await pill(page), null, "timed out after ten seconds while controls are hidden");
+            await remote(page, DOWN);
+            assert.equal(await pill(page), label, "returns untimed when controls open");
+            assert.equal(await page.locator(".player-skip-track").isVisible(), false, "untimed pill has no fill");
+            assert.equal(await focused(page), "pause");
             await show(page, playing({ ...TRACKS }));
             await show(page, { ...playing(TRACKS), positionSeconds: outside });
             assert.equal(await pill(page), null);
@@ -3321,10 +3358,6 @@ test("Select on Skip Intro seeks to the end of the intro and the intro is not of
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
-        assert.equal(await focused(page), "pause");
-        await remote(page, UP);
-        assert.equal(await focused(page), "position");
-        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 60"]);
@@ -3364,10 +3397,6 @@ test("after an automatic skip the pill reads Intro skipped over Watch Intro and 
         assert.equal(await pill(page), "Watch Intro");
         assert.equal(await text(page, ".player-skip-caption"), "Intro skipped");
         assert.equal(await page.locator(".player-skip").getAttribute("aria-label"), "Intro skipped. Watch Intro");
-        assert.equal(await focused(page), "pause");
-        await remote(page, UP);
-        assert.equal(await focused(page), "position");
-        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 20"]);
@@ -3392,12 +3421,12 @@ test("the Intro skipped caption sits outside the pill, so the focused pill's sca
             const caption = captionNode.getBoundingClientRect();
             return { gap: pillNode.offsetTop - caption.bottom, right: 1920 - caption.right, scale: getComputedStyle(captionNode).transform };
         });
-        // Apple: VStack spacing 10 above the pill, trailing padding 24 inside the 160 px inset.
-        assert.deepEqual(await gap(), { gap: 10, right: 184, scale: "none" });
-        await page.clock.runFor(10000);
+        // Apple: VStack spacing 10 above the pill, trailing padding 24 inside the 80 px safe-area margin (104 px).
+        assert.deepEqual(await gap(), { gap: 10, right: 104, scale: "none" });
+        await page.clock.runFor(11000);
         await show(page, { ...playing(TRACKS), positionSeconds: 62, undoSkipSeconds: 21 });
         assert.equal(await page.locator(".player-skip").evaluate(node => node.classList.contains("player-skip-lit")), true);
-        assert.deepEqual(await gap(), { gap: 10, right: 184, scale: "none" });
+        assert.deepEqual(await gap(), { gap: 10, right: 104, scale: "none" });
         await remote(page, BACK);
         assert.equal(await pill(page), null);
         assert.equal(await page.locator(".player-skip-caption").isVisible(), false, "the caption goes with the pill");
@@ -3420,12 +3449,12 @@ test("the Watch Intro pill draws the creeping fill and restarts it from empty fo
     } finally { await page.close(); }
 });
 
-test("the Watch Intro pill runs Skip Intro's timer: five seconds, frozen by a pause, a short stall rides out", async () => {
+test("the Watch Intro pill runs Skip Intro's timer: ten seconds, frozen by a pause, a short stall rides out", async () => {
     const { page } = await open();
     try {
         const undo = (seconds: number, extra: Partial<Extract<PlaybackView, { phase: "playing" | "paused" }>> = {}): Extract<PlaybackView, { phase: "playing" | "paused" }> => ({ ...playing(TRACKS), positionSeconds: 61, undoSkipSeconds: seconds, ...extra });
         // The fill's own progress, which counts the negative delay the restart seeds it with.
-        const elapsed = (): Promise<number> => page.locator(".player-skip-fill").evaluate(node => (node.getAnimations()[0]?.effect?.getComputedTiming().progress ?? -1) * 5000);
+        const elapsed = (): Promise<number> => page.locator(".player-skip-fill").evaluate(node => (node.getAnimations()[0]?.effect?.getComputedTiming().progress ?? -1) * 10000);
         await show(page, undo(20));
         await page.clock.runFor(3000);
         await show(page, { ...undo(20), phase: "paused" });
@@ -3435,10 +3464,12 @@ test("the Watch Intro pill runs Skip Intro's timer: five seconds, frozen by a pa
         const frozen = await elapsed();
         assert.ok(frozen >= 2900 && frozen <= 3100, `the fill stops where the timer stopped, was ${frozen}`);
         await show(page, undo(20));
-        await page.clock.runFor(1900);
+        await page.clock.runFor(6900);
         assert.equal(await pill(page), "Watch Intro");
         await page.clock.runFor(100);
-        assert.equal(await pill(page), null, "two seconds were left");
+        assert.equal(await pill(page), null, "seven seconds were left");
+        await remote(page, DOWN);
+        assert.equal(await pill(page), null, "Watch Intro never returns untimed after expiry");
         await show(page, { ...undo(20), positionSeconds: 62 });
         assert.equal(await pill(page), null, "the controller still holds the offer, but the window is over");
         await show(page, undo(21));
@@ -3446,7 +3477,7 @@ test("the Watch Intro pill runs Skip Intro's timer: five seconds, frozen by a pa
         await show(page, undo(21, { buffering: true }));
         await page.clock.runFor(1000);
         await show(page, undo(21));
-        await page.clock.runFor(2900);
+        await page.clock.runFor(7900);
         assert.equal(await pill(page), "Watch Intro", "a stall shorter than 1.5 s leaves the deadline where it was");
         await page.clock.runFor(100);
         assert.equal(await pill(page), null);
@@ -3463,7 +3494,7 @@ test("a Watch Intro window that ran out or was dismissed does not return after a
     try {
         const undo = (seconds: number): PlaybackView => ({ ...playing(TRACKS), positionSeconds: 61, undoSkipSeconds: seconds });
         await show(page, undo(20));
-        await page.clock.runFor(5000);
+        await page.clock.runFor(10000);
         assert.equal(await pill(page), null);
         // A re-anchoring seek or a replan shows loading without detail; the controller still holds the offer afterwards.
         await show(page, { phase: "loading", title: "The Movie" });
@@ -3502,10 +3533,10 @@ test("a loading view freezes the Skip Intro and Watch Intro timers instead of ru
             await page.clock.runFor(20000);
             await show(page, view);
             assert.equal(await pill(page), label, "a long reconnect does not use up the offer");
-            await page.clock.runFor(3900);
+            await page.clock.runFor(8900);
             assert.equal(await pill(page), label);
             await page.clock.runFor(100);
-            assert.equal(await pill(page), null, "the four seconds it had left");
+            assert.equal(await pill(page), null, "the nine seconds it had left");
             await show(page, playing(TRACKS));
         }
     } finally { await page.close(); }
@@ -3523,13 +3554,13 @@ test("a loading view shorter than the grace leaves the Skip Intro fill and expir
             await show(page, view);
             assert.equal(await pill(page), label);
             const drawn = await progress();
-            assert.ok(drawn >= 0.8 && drawn <= 1, `the fill shows the four elapsed seconds, not a restart (${drawn})`);
-            // CSS animations run on real time, so the fill's start offset is what pins it to the fake-clock timer: 4 s in, 1 s to go.
+            assert.ok(drawn >= 0.35 && drawn <= 0.5, `the fill shows the four elapsed seconds of ten, not a restart (${drawn})`);
+            // CSS animations run on real time, so the fill's start offset is what pins it to the fake-clock timer: 4 s in, 6 s to go.
             assert.equal(await page.locator(".player-skip-fill").evaluate(node => (node as HTMLElement).style.animationDelay), "-4000ms");
-            await page.clock.runFor(900);
-            assert.equal(await pill(page), label, "still up at 4.9 s");
+            await page.clock.runFor(5900);
+            assert.equal(await pill(page), label, "still up at 9.9 s");
             await page.clock.runFor(100);
-            assert.equal(await pill(page), null, "gone at 5 s in total");
+            assert.equal(await pill(page), null, "gone at 10 s in total");
             await show(page, playing(TRACKS));
         }
     } finally { await page.close(); }
@@ -3558,7 +3589,7 @@ test("Apple keeps Skip Intro, Skip Recap, Skip Credits and Watch Intro hidden an
             assert.equal(await page.locator(".player-hud").isVisible(), false);
             assert.equal(await pill(page), label);
             assert.equal(await page.locator(".player-skip").isDisabled(), false);
-            assert.equal((await metrics(page)).bottom, 300);
+            assert.equal((await metrics(page)).bottom, 138);
             await show(page, playing(TRACKS));
         }
         assert.deepEqual(await commands(page), []);
@@ -3581,19 +3612,24 @@ test("an invisible Skip change cannot cancel Select on a menu row", async () => 
     } finally { await page.close(); }
 });
 
-test("the Skip Intro timer keeps running while the options panel is open", async () => {
+test("the Skip Intro timer keeps running while the options panel is open, then returns untimed with controls", async () => {
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
         await openTransport(page, "playback");
-        await page.clock.runFor(4900);
+        await page.clock.runFor(9900);
         assert.equal(await pill(page), null);
         await remote(page, BACK);
-        assert.equal(await pill(page), "Skip Intro", "still available after 4.9 seconds in the menu");
+        assert.equal(await pill(page), "Skip Intro", "still timed after 9.9 seconds in the menu");
+        assert.equal(await page.locator(".player-skip-track").isVisible(), true);
         await remote(page, ENTER);
         await page.clock.runFor(100);
         await remote(page, BACK);
-        assert.equal(await pill(page), null, "gone at 5 s: Apple keeps the timer running while the HUD is up");
+        assert.equal(await pill(page), "Skip Intro", "after 10 s the menu closes to open controls, so the untimed pill returns");
+        assert.equal(await page.locator(".player-skip-track").isVisible(), false, "no countdown fill once expired");
+        assert.equal(await focused(page), "playback", "untimed pill leaves focus on the menu opener");
+        await remote(page, BACK);
+        assert.equal(await pill(page), null, "untimed pill hides with controls");
     } finally { await page.close(); }
 });
 
@@ -3706,57 +3742,65 @@ test("exiting the player while Skip Intro shows leaves no timer to render the re
     } finally { await page.close(); }
 });
 
-test("Back on Skip Recap and Skip Credits is the player's normal Back, as on Apple TV", async () => {
+test("Back dismisses timed Skip Recap and Skip Credits, while Back on an untimed pill hides controls", async () => {
     const { page } = await open();
     try {
-        for (const [marker, position] of [[RECAP, 5], [CREDITS, 7010]] as const) {
+        for (const [marker, label, position] of [[RECAP, "Skip Recap", 5], [CREDITS, "Skip Credits", 7010]] as const) {
             await page.evaluate(() => { window.player.commands.length = 0; });
+            if (await page.locator(".player-overlay-hidden").count() > 0) await remote(page, DOWN);
             await show(page, inMarker(marker, position));
-            await remote(page, DOWN);
-            assert.equal(await focused(page), "pause");
-            await remote(page, UP);
-            await remote(page, UP);
             assert.equal(await focused(page), "skip");
-            // The player's normal Back: with the controls up while playing it takes them down, and the next Back leaves.
+            // While timed, Back takes the pill down without hiding controls or leaving.
             await remote(page, BACK);
+            assert.equal(await pill(page), null);
+            assert.equal(await page.locator(".player-overlay-hidden").count(), 0);
             assert.deepEqual(await commands(page), []);
+            await show(page, inMarker(marker, position + 1));
+            assert.equal(await pill(page), null, "Back decided the marker");
+            await remote(page, BACK);
             assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
             await remote(page, BACK);
             assert.deepEqual(await commands(page), ["back"]);
+            // Re-entering a new marker occurrence and letting its 10s timer run out: untimed pill does NOT claim Back.
+            await show(page, playing(TRACKS));
+            const nextOccurrence = { ...marker, startSeconds: marker.startSeconds + 1 };
+            await show(page, inMarker(nextOccurrence, position + 1));
+            await page.clock.runFor(10000);
+            assert.equal(await pill(page), null);
+            await remote(page, DOWN);
+            assert.equal(await pill(page), label, "untimed pill returned with controls");
+            await remote(page, BACK);
+            assert.equal(await page.locator(".player-overlay-hidden").count(), 1, "Back on untimed pill hides controls");
+            assert.equal(await pill(page), null);
             await show(page, playing(TRACKS));
         }
     } finally { await page.close(); }
 });
 
-test("the skip pills sit where Apple TV draws them: bottom right, above the transport while the controls show", async () => {
+test("the skip pills sit where Apple TV draws them: unified 72 px dark capsule at trailing 80, bottom 138 open and hidden", async () => {
     const { page } = await open();
     try {
         // Measure where the pill settles, not mid-slide.
         await page.addStyleTag({ content: ".player-skip { transition: none !important; }" });
-        await show(page, inMarker(INTRO, 25));
-        // The label sets this pill's width, and Inter loads on first use: read once, after it has, and leave the width out.
         await page.evaluate(() => document.fonts.ready);
-        // tvOS padding plus the 80 px side and 60 px top and bottom safe area: one shared 300 px inset for all pills.
-        const { width: _labelWidth, ...intro } = await metrics(page);
-        assert.deepEqual(intro, { height: 72, right: 160, bottom: 300, background: "rgba(0, 0, 0, 0.65)", font: `${capped(28)}/600` });
-        await show(page, playing(TRACKS));
-        await show(page, inMarker(RECAP, 5));
-        // 220 px label frame plus 20 px of padding a side (TVPillButtonStyle .compact).
-        assert.deepEqual(await metrics(page), { width: 260, height: 76, right: 160, bottom: 300, background: "rgba(255, 255, 255, 0.1)", font: `${capped(26)}/600` });
-        // Focused it takes 70 px a side, so it grows leftward to 360 px.
-        await remote(page, UP);
-        await remote(page, UP);
-        assert.equal(await focused(page), "skip");
-        assert.deepEqual({ width: (await metrics(page)).width, right: (await metrics(page)).right }, { width: 360, right: 160 });
-        // With the controls hidden both pills drop to the corner.
-        await page.clock.runFor(10000);
+        for (const [marker, pos] of [[INTRO, 25], [RECAP, 5], [CREDITS, 7010]] as const) {
+            await show(page, inMarker(marker, pos));
+            const { width: _labelWidth, ...openMetrics } = await metrics(page);
+            assert.deepEqual(openMetrics, { height: 72, right: 80, bottom: 138, background: "rgba(0, 0, 0, 0.65)", font: `${capped(28)}/600` }, `${marker.kind} open`);
+            await show(page, playing(TRACKS));
+        }
+        // With the controls hidden, pills stay in the same 80 / 138 corner and are drawn lit as the Select target.
+        await page.clock.runFor(6000);
         await show(page, inMarker(RECAP, 6));
-        assert.equal((await metrics(page)).bottom, 156);
-        assert.equal((await metrics(page)).width, 360, "lit as the Select target");
+        assert.equal(await page.locator(".player-overlay").evaluate(node => node.classList.contains("player-overlay-hidden")), true);
+        const { width: _recapHiddenWidth, ...recapHidden } = await metrics(page);
+        assert.deepEqual(recapHidden, { height: 72, right: 80, bottom: 138, background: "rgba(0, 0, 0, 0.65)", font: `${capped(28)}/600` });
+        assert.equal(await page.locator(".player-skip").evaluate(node => node.classList.contains("player-skip-lit")), true, "lit as the Select target");
         await show(page, playing(TRACKS));
         await show(page, inMarker(INTRO, 25));
         assert.equal(await page.locator(".player-overlay").evaluate(node => node.classList.contains("player-overlay-hidden")), true);
-        assert.equal((await metrics(page)).bottom, 156);
+        assert.equal((await metrics(page)).bottom, 138);
+        assert.equal((await metrics(page)).right, 80);
         assert.equal(await page.locator(".player-skip").evaluate(node => node.classList.contains("player-skip-lit")), true, "drawn lit as the Select target while the controls are hidden");
     } finally { await page.close(); }
 });
@@ -3776,8 +3820,8 @@ test("skip pills fade with Apple's 0.2 s ease-out transition and drop immediatel
         assert.ok(shownStyle.transitionProperty.split(", ")[0] === "opacity", shownStyle.transitionProperty);
         assert.equal(shownStyle.transitionDuration.split(", ")[0], "0.2s");
         assert.equal(shownStyle.transitionTimingFunction.split(", ")[0], "ease-out");
-        // When hidden by timer expiry, the pill stays in flex layout and fades its opacity from 1 to 0 over 0.2 s.
-        await page.clock.runFor(5000);
+        // When hidden by timer expiry (controls already hid at 5 s), the pill stays in flex layout and fades its opacity from 1 to 0 over 0.2 s.
+        await page.clock.runFor(10000);
         const midFade = await page.locator(".player-skip").evaluate(node => {
             const style = getComputedStyle(node);
             return { hidden: (node as HTMLElement).hidden, display: style.display, visibility: style.visibility, transitionProperty: style.transitionProperty, transitionDelay: style.transitionDelay };
@@ -3805,10 +3849,6 @@ test("skip pills fade with Apple's 0.2 s ease-out transition and drop immediatel
         assert.ok((await page.locator(".player-skip").evaluate(node => getComputedStyle(node).transitionProperty)).startsWith("opacity"));
         // Selecting a recap pill keeps instant-hide across an intervening redraw until the seek removes the marker.
         await show(page, inMarker(RECAP, 6));
-        await remote(page, UP);
-        assert.equal(await focused(page), "pause");
-        await remote(page, UP);
-        await remote(page, UP);
         await remote(page, ENTER);
         await show(page, inMarker(RECAP, 7));
         await show(page, playing(TRACKS));
@@ -3816,7 +3856,7 @@ test("skip pills fade with Apple's 0.2 s ease-out transition and drop immediatel
         // Undo caption stays populated while hidden so its opacity fade animates the text out cleanly.
         await show(page, { ...playing(TRACKS), undoSkipSeconds: 20 });
         assert.equal(await page.locator(".player-skip-caption").evaluate(node => (node as HTMLElement).hidden), false);
-        await page.clock.runFor(5000);
+        await page.clock.runFor(10000);
         const captionFade = await page.locator(".player-skip-caption").evaluate(node => {
             const hidden = (node as HTMLElement).hidden;
             const text = node.textContent;
@@ -3831,7 +3871,7 @@ test("skip pills fade with Apple's 0.2 s ease-out transition and drop immediatel
     } finally { await page.close(); }
 });
 
-test("Select activates a late Skip prompt while controls are hidden", async () => {
+test("Select activates a late Skip prompt while controls are hidden, and Recap keeps controls hidden", async () => {
     const { page } = await open();
     try {
         await show(page, playing(TRACKS));
@@ -3840,17 +3880,21 @@ test("Select activates a late Skip prompt while controls are hidden", async () =
         assert.equal(await focused(page), "player");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 60"]);
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 0, "Skip Intro reveals controls");
+        await show(page, playing(TRACKS));
+        await page.clock.runFor(6000);
+        await show(page, inMarker(RECAP, 5));
+        assert.equal(await focused(page), "player");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 60", "seekToSeconds 15"]);
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 1, "Skip Recap leaves hidden controls hidden");
     } finally { await page.close(); }
 });
 
-test("Skip Intro leaves first focus on Pause, Down hands focus to the transport and Up returns to the pill", async () => {
+test("Skip Intro takes focus on arrival, Down moves to Pause, Play toggles playback, and Left/Right hold launches HoldSeek", async () => {
     const { page, logs } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
-        assert.equal(await focused(page), "pause");
-        await remote(page, UP);
-        assert.equal(await focused(page), "position");
-        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await remote(page, UP);
         assert.equal(await focused(page), "skip");
@@ -3860,11 +3904,113 @@ test("Skip Intro leaves first focus on Pause, Down hands focus to the transport 
         assert.equal(await focused(page), "position");
         await remote(page, UP);
         assert.equal(await focused(page), "skip");
+        // Dedicated Play key toggles/resumes playback instead of activating Skip (PlayerView.swift:510).
         await remote(page, 415);
-        assert.deepEqual(await commands(page), ["seekToSeconds 60"]);
+        assert.deepEqual(await commands(page), ["setPaused false"]);
+        // Left/Right tap while Skip has focus skips without moving focus to the scrubber, and keeps controls open.
+        await page.clock.runFor(400);
+        await remote(page, RIGHT);
+        assert.deepEqual(await commands(page), ["setPaused false", "seekToSeconds 35"]);
+        assert.equal(await focused(page), "skip");
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 0);
+        // Left/Right hold (300 ms) while Skip has focus launches HoldSeekIndicator (concealing controls, not timeline auto-seek).
+        await keyEvent(page, "keydown", RIGHT);
+        await page.clock.runFor(300);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
+        assert.equal(await page.locator(".player-bar-preview").count(), 0);
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, BACK);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), false);
         await show(page, playing(TRACKS));
-        assert.equal(await focused(page), "pause");
+        assert.equal(await focused(page), "player");
         assert.deepEqual(logs, []);
+    } finally { await page.close(); }
+});
+
+test("overlapping skip markers show Intro > Recap > Credits in order, each with a full ten-second timer", async () => {
+    const { page } = await open();
+    try {
+        const overlapping: PlaybackView = {
+            ...playing(TRACKS),
+            positionSeconds: 25,
+            skipMarker: INTRO,
+            skipMarkers: [INTRO, { kind: "recap", startSeconds: 10, endSeconds: 40 }, { kind: "credits", startSeconds: 20, endSeconds: 50 }],
+        };
+        await show(page, overlapping);
+        assert.equal(await pill(page), "Skip Intro");
+        await page.clock.runFor(6000);
+        assert.equal(await pill(page), "Skip Intro");
+        await remote(page, BACK);
+        assert.equal(await pill(page), "Skip Recap", "Recap takes over once Intro is dismissed");
+        await page.clock.runFor(9900);
+        assert.equal(await pill(page), "Skip Recap", "Recap received a full ten-second timer while held behind Intro");
+        await remote(page, BACK);
+        assert.equal(await pill(page), "Skip Credits", "Credits takes over once Recap is dismissed");
+        await page.clock.runFor(9900);
+        assert.equal(await pill(page), "Skip Credits", "Credits received a full ten-second timer while held");
+        await page.clock.runFor(100);
+        assert.equal(await pill(page), null);
+    } finally { await page.close(); }
+});
+
+test("opening controls over an already-visible timed Skip leaves focus on Pause", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await page.clock.runFor(6000);
+        await show(page, inMarker(INTRO, 25));
+        assert.equal(await pill(page), "Skip Intro");
+        assert.equal(await focused(page), "player");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "pause", "opening controls over an already-visible pill keeps Pause focused");
+        // Right past the last transport button reaches the corner skip pill too.
+        for (let i = 0; i < 6 && await focused(page) !== "skip"; i++) await remote(page, RIGHT);
+        assert.equal(await focused(page), "skip");
+    } finally { await page.close(); }
+});
+
+test("Skip pill and Subtitle Appearance close button draw Apple's pressed scale and fill (P49)", async () => {
+    const { page } = await open();
+    try {
+        await page.addStyleTag({ content: ".player-skip, .player-appearance-close { transition: none !important; }" });
+        await show(page, inMarker(INTRO, 25));
+        assert.equal(await focused(page), "skip");
+        await keyEvent(page, "keydown", ENTER);
+        const skipPressed = await page.locator(".player-skip").evaluate(node => {
+            const fill = node.querySelector<HTMLElement>(".player-skip-fill")!;
+            return {
+                pressed: node.hasAttribute("data-pressed"),
+                scale: Number(new DOMMatrix(getComputedStyle(node).transform).a.toFixed(2)),
+                fillBackground: getComputedStyle(fill).backgroundColor,
+            };
+        });
+        assert.deepEqual(skipPressed, { pressed: true, scale: 0.97, fillBackground: "rgba(255, 255, 255, 0.6)" });
+        await keyEvent(page, "keydown", DOWN);
+        await keyEvent(page, "keyup", ENTER);
+
+        const viewWithAppearance: PlaybackView = {
+            ...playing({
+                ...TRACKS,
+                subtitleTools: {
+                    search: CLOSED_SEARCH,
+                    display: { delay: false, styling: true, deviceScope: false, textOpacity: true, delayMs: 0, appearance: DEFAULT_APPEARANCE, deviceOverride: false, busy: false, message: "" },
+                    overlay: true,
+                },
+            }),
+        };
+        await show(page, viewWithAppearance);
+        await openTransport(page, "subtitles");
+        await stepTo(page, DOWN, "subtitle-appearance");
+        await remote(page, ENTER);
+        await page.locator('[data-focus="subtitle-appearance-close"]').focus();
+        await keyEvent(page, "keydown", ENTER);
+        const closePressed = await page.locator(".player-appearance-close").evaluate(node => ({
+            pressed: node.hasAttribute("data-pressed"),
+            scale: Number(new DOMMatrix(getComputedStyle(node).transform).a.toFixed(2)),
+        }));
+        assert.deepEqual(closePressed, { pressed: true, scale: 0.96 });
+        await keyEvent(page, "keyup", ENTER);
     } finally { await page.close(); }
 });
 
@@ -8345,6 +8491,9 @@ test("chapter controls clear captions and Skip, return to Pause and close before
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, { ...chapterView(20), skipMarker: INTRO, captions: { text: "Dialogue", appearance: DEFAULT_APPEARANCE } });
+        assert.equal(await focused(page), "skip");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "pause");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "subtitles");
         await remote(page, DOWN);

@@ -34,6 +34,7 @@ const ENGLISH: readonly (readonly [MessageKey, string])[] = [
     ["upNext.heading", "Up Next"], ["upNext.headingShuffle", "Up Next at Random"], ["upNext.headingEnded", "Playing Next"], ["upNext.headingFinished", "Finished"], ["upNext.headingNothing", "More To Watch"],
     ["upNext.onDeck", "On Deck"], ["upNext.playNow", "Play Next Up"], ["upNext.close", "Exit Playback"], ["upNext.finding", "Finding the next episode"], ["upNext.almostFinished", "Almost finished"], ["upNext.endOfPlayback", "End of playback"],
     ["upNext.lookupFailed", "Couldn't load the next episode. Pick something from On Deck, or go back."], ["upNext.noNext", "No next episode is available."],
+    ["upNext.pickFromOnDeck", "Pick something to watch next from On Deck."], ["upNext.noNextOnDeck", "No next episode is available. Pick something from On Deck instead."],
     ["options.quality", "Quality"], ["player.hud.pickerPlaybackSpeed", "Playback Speed"], ["player.hud.aspect", "Aspect"], ["player.settings.speed", "Speed"], ["player.settings.subtitleDelay", "Subtitle delay"],
     ["options.autoplayNext", "Auto-play next"], ["options.on", "On"], ["options.off", "Off"], ["player.hud.qualitySwitching", "Switching..."],
     ["player.hud.delay", "Delay"], ["player.hud.subtitleAppearance", "Appearance"], ["options.searchSubtitles", "Search Subtitles…"], ["subtitleSearch.chooseAnother", "Choose another language"],

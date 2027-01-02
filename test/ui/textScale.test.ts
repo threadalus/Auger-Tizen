@@ -1390,9 +1390,8 @@ const PLAYER_ROLES: readonly Role[] = [
     [".player-caption-status", 31, "500", "Screens/Player/Subtitles/ASSSubtitleLayer.swift:47 (.callout)"],
     [".player-captions span", 58, "600", "Screens/Player/Subtitles/SubtitleAppearance.swift:41"],
     [".player-captions-secondary span", 58, "600", "Screens/Player/Subtitles/SubtitleAppearance.swift:41"],
-    [".player-skip.player-skip-intro .player-skip-label", 28, "600", "Screens/Player/tvOS/TVIntroSkipPill.swift:71"],
+    [".player-skip.player-skip-intro .player-skip-label", 28, "600", "Screens/Player/tvOS/TVIntroSkipPill.swift:52,85"],
     [".player-skip-caption", 22, "500", "Screens/Player/tvOS/TVIntroSkipPill.swift:23"],
-    [".player-skip.player-skip-segment .player-skip-label", 26, "600", "Screens/Player/tvOS/TVPlayerControls.swift:482"],
     [".player-alert-notice .player-alert-title", 30, "600", "Screens/Player/PlayerNoticeOverlay.swift:77,113"],
     [".player-alert-notice .player-alert-detail", 24, "400", "Screens/Player/PlayerNoticeOverlay.swift:78,118"],
     [".player-buffering .player-alert-title", 30, "600", "Screens/Player/PlayerNoticeOverlay.swift:77"],
@@ -1717,7 +1716,7 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         await collect("skip-undo");
 
         await player.show(basePlaying({ positionSeconds: 5, skipMarker: { kind: "recap", startSeconds: 0, endSeconds: 15 } }));
-        await page.locator(".player-skip.player-skip-segment:not([hidden])").waitFor();
+        await page.locator(".player-skip.player-skip-intro:not([hidden])").waitFor();
         await collect("skip-recap");
 
         await player.show(basePlaying({
