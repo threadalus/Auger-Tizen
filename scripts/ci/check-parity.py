@@ -69,6 +69,7 @@ def check_doc(base: str, head: str) -> list[str]:
     if new is None:
         return [f'{DOC} needs its "## {title}" table.']
     before = {row[0]: row[1:] for row in table(old or "")}
+    used = {rest[-1] for rest in before.values() if rest}
     after: dict[str, list[str]] = {}
     errors = []
     for row in table(new):
@@ -81,10 +82,10 @@ def check_doc(base: str, head: str) -> list[str]:
         if rest == was:
             continue
         if allowed(rest[1]):
-            if was and was[1] == rest[1]:
+            if rest not in before.values() and rest[1] in used:
                 errors.append(
-                    f"{DOC} {name}: the difference changed but its approval or test did "
-                    "not. Cite the one that covers the new wording."
+                    f"{DOC} {name}: this approval or test already covers another "
+                    "wording. Cite the one that covers this difference."
                 )
             continue
         ids = findings(rest[1])

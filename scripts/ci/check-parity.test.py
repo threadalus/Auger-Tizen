@@ -89,6 +89,15 @@ class DocTest(unittest.TestCase):
         renewed = wider.replace("26 December", "27 December")
         self.assertEqual(self.errors(doc(APPROVED), renewed), [])
 
+    def test_an_approval_cannot_move_to_another_difference(self):
+        base = doc(APPROVED)
+        row = f"| D1 | Guide | {APPROVED} |"
+        moved = base.replace(row, f"| D2 | Guide and On Now | {APPROVED} |")
+        added = base.replace(row, f"{row}\n| D2 | On Now | {APPROVED} |")
+        self.assertEqual(len(self.errors(base, moved)), 1)
+        self.assertEqual(len(self.errors(base, added)), 1)
+        self.assertEqual(self.errors(base, base.replace("| D1 |", "| D2 |")), [])
+
     def test_prose_under_the_table_is_checked(self):
         note = "Apple TV asks once. Auger asks twice.\n\n## Live TV"
         head = doc(APPROVED).replace("## Live TV", note)
