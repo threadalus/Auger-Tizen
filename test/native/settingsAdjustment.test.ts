@@ -346,3 +346,32 @@ test("SettingsAdjustment catches rejected save and waitReady promises, drops que
     assert.deepEqual([...writes], ["b"], "save skipped after rejected waitReady");
     assert.equal(adj.saving("row"), false);
 });
+
+test("SettingsAdjustment skips a stale waiting row superseded behind another row without reordering", async () => {
+    const clock = new FakeClock();
+    const adj = new SettingsAdjustment(() => undefined, () => false, clock);
+    let readyGate: { readonly promise: Promise<void>; resolve(): void } | undefined = deferred();
+    const order: string[] = [];
+    const colors: readonly Choice[] = [["#000000", "Black"], ["#374151", "Dark Gray"], ["#1e3a5f", "Navy"]];
+    const styles: readonly Choice[] = [["box", "Box"], ["none", "None"]];
+    adj.controls.set("appearance-backgroundColor", {
+        choices: colors, current: "#000000", live: true,
+        waitReady: () => readyGate?.promise,
+        save: value => { order.push(`color:${String(value)}`); },
+    });
+    adj.controls.set("appearance-backgroundStyle", {
+        choices: styles, current: "box", live: false,
+        waitReady: () => readyGate?.promise,
+        save: value => { order.push(`style:${String(value)}`); },
+    });
+
+    // Color(#374151) waits on external waitReady; user queues Style(none) then Color(#1e3a5f).
+    adj.down(keyEvent(false), "right", "appearance-backgroundColor"); adj.up("right");
+    adj.down(keyEvent(false), "right", "appearance-backgroundStyle"); adj.up("right");
+    adj.down(keyEvent(false), "right", "appearance-backgroundColor"); adj.up("right");
+    const release = readyGate;
+    readyGate = undefined;
+    release.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(order, ["style:none", "color:#1e3a5f"], "stale waiting color is skipped while preserving Style -> Color order");
+});

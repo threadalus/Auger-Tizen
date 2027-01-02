@@ -212,11 +212,12 @@ export class SettingsAdjustment {
                     if (preFailed) { this.queued.clear(); break; }
                 }
                 if (this.stopped || !this.draining) break;
-                if (this.queued.keys().next().value === next.id) {
-                    const superseded = this.queued.get(next.id)!;
-                    this.queued.delete(next.id);
-                    next = { id: next.id, value: superseded.value, control: superseded.control };
-                    this.active = next;
+                if (this.queued.has(next.id)) {
+                    const entry = this.queued.entries().next().value;
+                    if (entry === undefined) break;
+                    this.queued.delete(entry[0]);
+                    next = { id: entry[0], value: entry[1].value, control: entry[1].control };
+                    continue;
                 }
                 await (this.controls.get(next.id) ?? next.control).save(next.value);
                 if (this.stopped || !this.draining) break;

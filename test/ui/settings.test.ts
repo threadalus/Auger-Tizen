@@ -4079,8 +4079,11 @@ test("Settings arrows preserve edit order when a queued background color edit fo
             await tv.remote(39);
             await tv.remote(39);
             await tv.remote(39);
+            assert.equal(await tv.page.locator('[data-focus="appearance-backgroundColor"] .settings-row-value').textContent(), "—", "queued style none turns background color off while held");
+            assert.equal(await tv.page.locator('[data-focus="appearance-backgroundOpacity"] .settings-row-value').textContent(), "—", "queued style none turns background opacity off while held");
             await tv.page.locator('[data-focus="appearance-backgroundColor"]').focus();
             await tv.remote(39);
+            assert.equal(await tv.page.locator('[data-focus="appearance-backgroundColor"] .settings-swatch').count(), 5, "re-queued background color restores swatches while held");
             assert.equal(writes().length, 1, "queued edits wait behind held write");
         } finally { held.release(); }
         await tv.eventually(async () => writes().length === 3 && tv.pendingReplies === 0, "all ordered edits saved");
