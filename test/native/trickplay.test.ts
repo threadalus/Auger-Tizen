@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodePlaybackCapabilities } from "../../src/contracts/v2/playback.ts";
-import { fixture } from "./support/fakeSilo.ts";
+import { fixture, problem } from "./support/fakeSilo.ts";
 import { decodeTrickplay, decodeTrickplayFiles, thumbnailAt } from "../../src/contracts/v2/trickplay.ts";
 import { operations } from "../../src/api/operations.ts";
 import { PlaybackController, type PlaybackView } from "../../src/player/controller.ts";
@@ -308,6 +308,19 @@ for (const path of ["/watch/movie-1", "/watch/movie-1/trickplay"]) {
         assert.equal((await second)?.index, 1);
         assert.equal(r.previews.watchReads, 1);
         assert.equal(r.previews.manifestReads, 1);
+        r.provider.destroy();
+        r.controller.destroy();
+    });
+}
+
+for (const path of ["/watch/movie-1?file_id=42", "/watch/movie-1/trickplay?file_id=42"]) {
+    test(`previews return after one failed read of ${path}`, async () => {
+        const r = await rig();
+        r.h.fake.script(path, problem(404, "not_found", "No previews"));
+        assert.equal(await r.provider.load(0, liveSignal(), NO_IMAGE), undefined);
+        await r.h.clock.advance(30001);
+        assert.equal((await r.provider.load(10, liveSignal(), NO_IMAGE))?.index, 1);
+        assert.equal(r.h.fake.requests.filter(request => request.path === path).length, 2);
         r.provider.destroy();
         r.controller.destroy();
     });
