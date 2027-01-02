@@ -56,6 +56,8 @@ export class FakeCatalog implements CatalogRoutes {
     /** Episode-row files that replace the single default file. */
     readonly episodeFiles = new Map<string, readonly Record<string, unknown>[]>();
     persistStops = true;
+    /** When true, catalog cards carry `user_state`, matching profile-scoped server listings. */
+    cardUserState = false;
     /** Episode cards and rows carry still artwork and a description the spoiler switches can hide. */
     episodeStills = false;
     /** With `episodeStills`, what an episode's catalog item carries as its backdrop: its still, nothing, an empty `backdrop_url`, or the series backdrop. */
@@ -387,6 +389,9 @@ export class FakeCatalog implements CatalogRoutes {
         const position = this.progress.get(id);
         if (position !== undefined) {
             card.position_seconds = position;
+        }
+        if (this.cardUserState) {
+            card.user_state = { played: this.playbackWatched.has(id), is_favorite: false, in_watchlist: false };
         }
         return card;
     }

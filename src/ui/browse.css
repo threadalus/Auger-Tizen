@@ -9,7 +9,7 @@
 .requests-title-primary, .requests-title-secondary, .requests-synopsis, .watch-party-overview, .watch-party-choice-overview, .watch-party-hero-title,
 .watch-party-seat-name, .watch-party-candidate-title, .watch-party-candidate-line, .watch-party-choice-title, .watch-party-episodes-title, .watch-party-episode-title,
 .skyline-menu-label, .skyline-profile-title, .settings-profile-name, .not-interested-title, .collection-group-title, .collection-detail-title,
-.audiobook-title, .audiobook-series, .audiobook-credits, .audiobook-state-line, .audiobook-about, .audiobook-passage, .audiobook-fact-value, .audiobook-row-title, .audiobook-section-title, .audiobook-description-title, .audiobook-description-series, .skyline-now-playing-label):where(:not([dir="ltr"] *)),
+.audiobook-title, .audiobook-series, .audiobook-credits, .audiobook-state-line, .audiobook-about, .audiobook-passage, .audiobook-fact-value, .audiobook-row-title, .audiobook-section-title, .audiobook-description-title, .audiobook-description-series, .skyline-now-playing-label, .action-popover-title, .action-popover-detail, .action-popover-header-title):where(:not([dir="ltr"] *)),
 :where(:root[dir="rtl"] .details-person-hero) .browse-title:where(:not([dir="ltr"] *)) { unicode-bidi: plaintext; text-align: right; }
 /* Native browse screens, 1920x1080, targeting Tizen 8.0's Chromium 108 engine. */
 .browse.section-catalog { padding: 56px 80px; font-weight: 400; }
@@ -127,7 +127,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 :root[dir="rtl"] .calendar-chevron svg { transform: scaleX(-1); }
 /* A view that is not mirrored yet keeps its chevrons pointing right. */
 [dir="rtl"] [dir="ltr"] .icon-forward { transform: none; }
-:root[dir="rtl"] .browse-panel .icon-backward { transform: scaleX(-1); }
+:root[dir="rtl"] .browse-panel .icon-backward, :root[dir="rtl"] .action-popover .icon-backward { transform: scaleX(-1); }
 .settings .settings-chevron { width: 11px; height: 17px; margin: 0; flex-shrink: 0; opacity: .5; }
 .settings .settings-server-action .settings-chevron { margin-inline-start: auto; }
 .settings-stepper { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; min-width: 0; flex-shrink: 0; }
@@ -145,6 +145,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 [data-view="settings:not-interested"] > .settings-pane { width: 1240px; padding: 0 18px 64px; }
 .not-interested-row { display: flex; gap: 14px; flex-shrink: 0; }
 .settings-pane .not-interested-row .browse-button { display: flex; align-items: center; justify-content: center; height: 140px; margin: 0; padding: 0 24px; border-radius: 14px; }
+.not-interested-row .card-menu-icon { width: 30px; height: 30px; }
+.not-interested-row .card-menu-icon svg { width: 30px; height: 30px; }
 .not-interested-row .card-menu-icon path { fill: currentColor; }
 .not-interested-row .browse-button:first-child { flex: 1; min-width: 0; gap: 20px; text-align: start; }
 .not-interested-row .browse-button:last-child { width: 104px; }
@@ -181,8 +183,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .details-editorial { position: relative; padding-top: 116px; margin-inline-start: 100px; width: 1080px; }
 .details-editorial .browse-title { max-width: 1080px; margin: 0 0 14px; }
 .details-editorial .browse-meta { font-size: 24px; line-height: 36px; margin: 0 0 14px; }
-.details-logo { display: block; max-width: 650px; max-height: 160px; object-fit: contain; object-position: left center; }
-:root[dir="rtl"] .details-logo { object-position: right center; }
+.details-logo { display: block; max-width: 650px; max-height: 160px; object-fit: contain; object-position: left bottom; }
+:root[dir="rtl"] .details-logo { object-position: right bottom; }
 .details-editorial .browse-overview { max-width: 1080px; font-size: 26px; line-height: 36px; max-height: 108px; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 .details-editorial .browse-overview.has-translation-status { -webkit-line-clamp: 2; max-height: 72px; margin-bottom: 3px; }
 .details-editorial .browse-overview.is-translating { opacity: 0.5; }
@@ -213,7 +215,6 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .details-hero[data-media-type="series"] .details-editorial .browse-overview.has-translation-status { height: auto; max-height: 72px; }
 .details-series-editorial { position: relative; height: 435px; overflow: hidden; }
 .details-hero[data-media-type="series"] { overflow: visible; }
-.details-hero:not([data-media-type="series"]) { height: auto; min-height: 690px; }
 .details-series-primary { height: 351px; overflow: hidden; }
 .details-series-disclosure { position: absolute; bottom: 0; inset-inline-start: 0; width: 1080px; height: 80px; }
 .details-series-disclosure .details-director { height: 28px; margin: 0 0 8px; overflow: hidden; white-space: nowrap; }
@@ -273,7 +274,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .details-season-chips .browse-button { height: 52px; font-size: 22px; font-weight: 500; padding: 0 24px; margin-inline-end: 12px; border-radius: 28px; border-color: transparent; background: rgba(255,255,255,.05); }
 .details-season-chips .browse-button[aria-pressed="true"] { font-weight: 600; }
 .details-season-chips .browse-button[aria-pressed="true"] { background: rgba(255,255,255,.20); }
-.details-season-chips .browse-button:focus { background: #fff; color: #000; }
+.details-season-chips .browse-button:is(:focus, .card-menu-open) { background: #fff; color: #000; }
 .details-series-rail .browse-row { padding-top: 12px; }
 .browse .details-series-rail .browse-card { margin-inline-end: 54px; }
 .details-series-rail .browse-card { scroll-margin-top: 24px; }
@@ -676,7 +677,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .requests-detail-hero ~ .requests-rail .requests-card { flex-basis: calc(220px * var(--poster-scale, 1)); }
 .requests-detail-hero ~ .requests-rail .browse-art { height: calc(330px * var(--poster-scale, 1)); }
 .requests-detail-hero ~ .requests-heading, .requests-detail-hero ~ .requests-rail { position: relative; z-index: 1; }
-.requests-card-culled:not(:focus) { opacity: 0; }
+.requests-card-culled:not(:focus):not(.card-menu-open) { opacity: 0; }
 .requests-scene .browse-actions { margin-inline-start: 88px; }
 .requests-scene:not(.requests-hub) .browse-actions { margin-inline-start: 0; }
 /* A detail's recovery controls and notices sit on the page inset, above the fixed page tint. */
@@ -1205,8 +1206,8 @@ svg.library-empty-icon { width: auto; }
 .browse-card, .browse-episode { color: #ededed; }
 .browse-episode { background: #0a0a0a; border-width: 2px; }
 .browse-input:focus { box-shadow: none; }
-.browse-episode:focus { background: #fff; color: #000; box-shadow: none; }
-.browse-episode:focus .browse-card-subtitle { color: rgba(0,0,0,.6); }
+.browse-episode:is(:focus, .card-menu-open) { background: #fff; color: #000; box-shadow: none; }
+.browse-episode:is(:focus, .card-menu-open) .browse-card-subtitle { color: rgba(0,0,0,.6); }
 /* Marquee block: Apple TVMarqueeBlock and SiloTheme.Skyline (silo-apple 1a7ccee), bottom-anchored, 14px apart. */
 .silo-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* marqueeTitleSizeHome 84pt heavy (SiloTheme.swift:280, TVFocusMarquee.swift:1476) times --silo-sf-cap-scale, like the lines under it. */
@@ -1378,14 +1379,14 @@ html[data-performance-mode] .skyline-route-outgoing { display: none; }
 .browse-row[data-detail-section="related"] .browse-card { --card-caption-gap: 16px; }
 .browse-row[data-detail-section="related"] .browse-card-title { margin-top: 16px; padding-right: 0; padding-left: 0; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 29px; text-align: center; }
 .browse-row[data-detail-section="related"] .browse-card-subtitle { padding-right: 0; padding-left: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 24px; text-align: center; }
-:is(.browse, .player-next-deck) .browse-card:focus { transform: none; border-color: transparent; box-shadow: none; }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, .card-menu-open) { transform: none; border-color: transparent; box-shadow: none; }
 :is(.browse, .player-next-deck) .browse-card .browse-art { transition: transform var(--silo-fast) ease-out, box-shadow var(--silo-fast) ease-out, outline-color var(--silo-fast) ease-out; outline: 4px solid transparent; outline-offset: -2px; }
-:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-art { outline-color: rgba(255,255,255,.7); }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art { outline-color: rgba(255,255,255,.7); }
 /* Positioned images cover the inner half of a CSS outline. Clip the still inside the frame
    and paint TVCardFocusStyle.swift:202-213 above it, centred on the 12px corner. */
 .browse .browse-card .browse-art.home-still-frame { overflow: visible; outline-style: none; }
 .home-still-image { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
-.browse .browse-card:is(:focus, [aria-current="true"]):not(.card-menu-lifted) .home-still-frame::after {
+.browse .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art.home-still-frame::after {
     content: "";
     position: absolute;
     inset: -2px;
@@ -1394,26 +1395,26 @@ html[data-performance-mode] .skyline-route-outgoing { display: none; }
     pointer-events: none;
 }
 /* Only the focused art gets its own layer; a layer on every card (150 on Home) cost a layer-tree update on each move. */
-:is(.browse, .player-next-deck) .browse-card:focus .browse-art { will-change: transform; }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, .card-menu-open) .browse-art { will-change: transform; }
 /* A resting transform lets focus change only its value, which needs no layout. */
 :is(.browse, .player-next-deck) .browse-card :is(.browse-card-title, .browse-card-subtitle) { transform: translateY(0); }
 /* CSS box-shadow blur is twice the SwiftUI Gaussian radius. */
-:is(.browse, .player-next-deck) .browse-card:focus .browse-art { --card-focus-scale: 1.05; transform: scale(var(--card-focus-scale)); box-shadow: 0 8px 36px rgba(0,0,0,.45); }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, .card-menu-open) .browse-art { --card-focus-scale: 1.05; transform: scale(var(--card-focus-scale)); box-shadow: 0 8px 36px rgba(0,0,0,.45); }
 /* Continue Watching and Up Next On Deck add EpisodeThumbCard's focused shadow on top of the shared lift. */
-.browse .home-section .skyline-continue:not(.skyline-explore):focus .browse-art,
+.browse .home-section .skyline-continue:not(.skyline-explore):is(:focus, .card-menu-open) .browse-art,
 .player-next-deck.home-section .skyline-continue:not(.skyline-explore):focus .browse-art { box-shadow: 0 8px 36px rgba(0,0,0,.45), 0 10px 40px rgba(0,0,0,.5); }
 /* TVCardFocusStyle.swift:150-153: Select scales the lifted card by 0.97. Reduce Motion keeps it unscaled. */
 :is(.browse, .player-next-deck) .browse-card:focus[data-pressed] .browse-art { transform: scale(calc(var(--card-focus-scale) * .97)); }
 :is(.browse, .player-next-deck) .browse-card-title, :is(.browse, .player-next-deck) .browse-card-subtitle { transition: color var(--silo-fast) ease-out, transform var(--silo-fast) ease-out, text-shadow var(--silo-fast) ease-out; }
 /* Animating the caption glow forces layout on every frame during a Home row sweep. */
 .browse[data-view="home"] .home-section :is(.browse-card-title, .browse-card-subtitle) { transition-property: color, transform; }
-:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-card-title { color: #fff; }
-:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-card-subtitle { color: rgba(255,255,255,.92); }
-:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) :is(.browse-card-title, .browse-card-subtitle) { transform: translateY(max(0px, calc(var(--card-art-height) * .025 + 8px - var(--card-caption-gap)))); text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-card-title { color: #fff; }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-card-subtitle { color: rgba(255,255,255,.92); }
+:is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) :is(.browse-card-title, .browse-card-subtitle) { transform: translateY(max(0px, calc(var(--card-art-height) * .025 + 8px - var(--card-caption-gap)))); text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
 /* Performance Mode: no focus shadow or caption glow, so a move repaints only the two card-sized areas. */
-html[data-performance-mode] .browse .browse-card:focus .browse-art,
-html[data-performance-mode] .browse .home-section .skyline-continue:not(.skyline-explore):focus .browse-art { box-shadow: none; }
-html[data-performance-mode] .browse .browse-card:is(:focus, [aria-current="true"]) :is(.browse-card-title, .browse-card-subtitle) { text-shadow: none; }
+html[data-performance-mode] .browse .browse-card:is(:focus, .card-menu-open) .browse-art,
+html[data-performance-mode] .browse .home-section .skyline-continue:not(.skyline-explore):is(:focus, .card-menu-open) .browse-art { box-shadow: none; }
+html[data-performance-mode] .browse .browse-card:is(:focus, [aria-current="true"], .card-menu-open) :is(.browse-card-title, .browse-card-subtitle) { text-shadow: none; }
 html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* CastCardLabel sits inside the scaled SwiftUI button, including its captions. */
 .browse .details-person:focus { transform: scale(1.05); }
@@ -1421,8 +1422,8 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .browse .details-person:focus .browse-card-title { color: #ededed; }
 .browse .browse-card:is(.details-person, .requests-card, .calendar-event) .browse-card-subtitle { color: rgba(237,237,237,.6); }
 .browse .browse-card.requests-card .browse-card-title,
-.browse .calendar-event:focus .browse-card-title { color: #ededed; }
-.browse .calendar-event:not(:focus) .browse-card-title { color: rgba(237,237,237,.85); }
+.browse .calendar-event:is(:focus, .card-menu-open) .browse-card-title { color: #ededed; }
+.browse .calendar-event:not(:focus):not(.card-menu-open) .browse-card-title { color: rgba(237,237,237,.85); }
 /* siloCardTitle on tvOS is siloSubheadline: 28pt semibold. The shared unfocused caption rule is medium. */
 .browse .browse-card.calendar-event .browse-card-title { font-weight: 600; }
 /* Requests and Calendar captions live outside their focus-styled buttons. */
@@ -1439,8 +1440,6 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .collection-hero.collection-curated .browse-overview { height: 106.5px; }
 .details-track-popover [data-focus="retry-placement"] .details-option-subtext { white-space: normal; }
 .details-more-icon > svg { width: 100%; height: 100%; }
-.details-track-popover .collection-choice-group:not(:first-child) { margin-top: 15px; }
-.details-track-popover .collection-choice-group:not(:first-child)::before { content: ""; position: absolute; top: -9px; inset-inline: 18px; height: 1px; background: rgba(255,255,255,.1); }
 .collection-detail-actions { display: flex; align-items: center; gap: 48px; height: 53px; margin: 0 0 48px; }
 .section-catalog-actions { gap: 12px; margin: 15px auto 0; }
 .section-catalog-actions .browse-shuffle[aria-busy="true"] { opacity: .6; }
@@ -1457,9 +1456,9 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* Collection tiles contain the collage and caption, so the tile owns focus. */
 .browse .discovery-collection:not(.collection-poster):focus { transform: scale(1.05); outline: 4px solid rgba(255,255,255,.7); outline-offset: -2px; box-shadow: 0 8px 36px rgba(0,0,0,.45); }
 @media (prefers-reduced-motion: reduce) {
-    :is(.browse, .player-next-deck) .browse-card:focus .browse-art { --card-focus-scale: 1; }
-    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-art,
-    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) :is(.browse-card-title, .browse-card-subtitle),
+    :is(.browse, .player-next-deck) .browse-card:is(:focus, .card-menu-open) .browse-art { --card-focus-scale: 1; }
+    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art,
+    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) :is(.browse-card-title, .browse-card-subtitle),
     .browse .details-person:focus,
     .browse .discovery-collection:not(.collection-poster):focus,
     :is(.browse, .player-next-deck) .browse-card:focus[data-pressed] .browse-art { transform: none; }
@@ -1468,37 +1467,107 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-audio-picker { position: fixed; left: 88px; top: 420px; width: 620px; max-height: 560px; overflow-y: auto; z-index: 12; }
 .details-audio-options { display: flex; flex-direction: column; gap: 12px; }
 .details-audio-options .browse-button { width: 100%; text-align: start; }
-/* TVActionPopoverMenu (silo-apple e792abd): Version, Audio, Subtitles and More share one glass panel, mono header and row.
-   Row text is Apple's points times --silo-sf-cap-scale; the monospaced header keeps Apple's points. A 28px title line makes
-   Apple's 13pt-padded row 54 tall alone and 76 with its detail line. Liquid Glass has no published blur radius; this reuses
-   the sign-in glass blur. */
-.details-track-popover {
-    width: 560px; padding: 14px; border-radius: 22px;
+/* TVActionPopoverMenu (silo-apple b4e4855e TVActionPopoverMenu.swift, TVActionMenu.swift): shared by card hold menus,
+   Request hold menus, Live TV hold menus, and Details popovers (Edition, Version, Audio, Subtitles, More).
+   560px dark-glass panel (rgba(0,0,0,.45), 14px padding, 22px radius, 1px white 10% inner lip, 0 18px 32px rgba(0,0,0,.45)),
+   14px row focus pill, 8-row (576px) scroll cap, no visible root title header. */
+@keyframes action-popover-open { from { opacity: .02; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+.action-popover, .details-track-popover {
+    position: fixed;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: 560px;
+    padding: 14px;
+    border: 0;
+    border-radius: 22px;
     background: rgba(0,0,0,.45);
     -webkit-backdrop-filter: blur(30px);
     backdrop-filter: blur(30px);
     /* strokeBorder is an overlay: the 1px lip takes no layout, so rows stay 532 wide. */
-    border: 0;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 18px 32px rgba(0,0,0,.45);
-    transform-origin: top;
+    overflow: hidden;
+    transform-origin: top left;
+    animation: action-popover-open 180ms ease-out;
 }
-.details-track-popover .browse-section-title { margin: 0; padding: 8px 16px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 14px; font-weight: 400; letter-spacing: 3.64px; color: rgba(255,255,255,.38); opacity: 1; }
-.details-track-popover .details-audio-options { gap: 2px; }
-.details-popover-scroll { position: relative; max-height: 504px; overflow-y: auto; scrollbar-width: none; }
-.details-popover-scroll::-webkit-scrollbar { display: none; }
-.details-track-popover .browse-button { position: relative; box-sizing: border-box; flex-shrink: 0; padding-block: 13px; padding-inline: 58px 18px; border-radius: 14px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 28px; color: rgba(255,255,255,.9); }
-.skyline-selector.details-track-popover .browse-button:focus { background: #fff; color: #000; box-shadow: none; }
-.skyline-selector.details-track-popover .browse-button[aria-checked="true"]:not(:focus) { background: transparent; }
-.details-track-popover .browse-button[aria-disabled="true"] { opacity: .4; }
-.details-track-popover .details-option-subtext { margin-top: 2px; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 20px; opacity: .7; }
-.details-track-popover .details-option-title, .details-track-popover .details-option-subtext { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.details-more-icon, .details-option-check { position: absolute; inset-inline-start: 18px; top: 50%; transform: translateY(-50%); width: 26px; height: 20px; }
-/* Its symbol fills two thirds of its box. */
-.details-more-sparkles { height: 36px; }
-.details-more-popover .browse-button { --icon-ink: #000; }
-.details-more-popover .browse-button:focus { --icon-ink: #fff; }
+.action-popover-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 18px 10px;
+    color: rgba(255,255,255,.55);
+    font-size: calc(18px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    line-height: 22px;
+}
+.action-popover-back-icon { width: 14px; height: 14px; flex: none; }
+.action-popover-back-icon svg { width: 14px; height: 14px; }
+.action-popover-header-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-popover-list, .details-track-popover .details-audio-options { display: flex; flex-direction: column; gap: 2px; }
+.action-popover-scroll, .details-popover-scroll { position: relative; max-height: 576px; overflow-y: auto; scrollbar-width: none; }
+.action-popover-scroll::-webkit-scrollbar, .details-popover-scroll::-webkit-scrollbar { display: none; }
+.action-popover-divider { flex: none; height: 1px; margin: 6px 18px; background: rgba(255,255,255,.1); }
+.browse .action-popover .action-popover-row, .action-popover .action-popover-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    width: 100%;
+    margin: 0;
+    padding: 13px 18px;
+    border: 0;
+    border-radius: 14px;
+    outline: none;
+    background: transparent;
+    color: rgba(255,255,255,.9);
+    font: inherit;
+    font-size: calc(22px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    line-height: 28px;
+    text-align: start;
+    --icon-ink: #000;
+}
+.browse .action-popover .action-popover-row.action-popover-destructive,
+.action-popover .action-popover-row.action-popover-destructive { color: #ff453a; }
+.browse .action-popover .action-popover-row:focus,
+.action-popover .action-popover-row:focus,
+.browse .action-popover .action-popover-row.action-popover-destructive:focus,
+.action-popover .action-popover-row.action-popover-destructive:focus {
+    background: #fff;
+    color: #000;
+    border-color: transparent;
+    box-shadow: none;
+    --icon-ink: #fff;
+}
+.action-popover .action-popover-row[aria-checked="true"]:not(:focus) { background: transparent; }
+.action-popover .action-popover-row[aria-disabled="true"] { opacity: .4; }
+.action-popover .action-popover-row[data-pressed] { opacity: .94; }
+.action-popover-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; }
+.action-popover-icon svg { display: block; width: 22px; height: 22px; }
+.action-popover-icon-empty { visibility: hidden; }
+/* Sparkles fills two thirds of its box. */
+.action-popover-sparkles svg { width: 32px; height: 32px; }
+.action-popover-copy { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.action-popover-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -.05px; }
+.action-popover-detail { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 20px; letter-spacing: 0; opacity: .7; }
+.action-popover-chevron { width: 16px; height: 16px; opacity: .55; }
+.action-popover-chevron svg { width: 16px; height: 16px; }
+/* rowsEditor.ts (Batch 23) still builds .rows-editor-options-panel with .browse-section-title and raw .browse-button rows. */
+.rows-editor-options-panel .browse-section-title { margin: 0; padding: 8px 16px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 14px; font-weight: 400; letter-spacing: 3.64px; color: rgba(255,255,255,.38); opacity: 1; }
+.rows-editor-options-panel .browse-button:not(.action-popover-row) { position: relative; box-sizing: border-box; flex-shrink: 0; padding-block: 13px; padding-inline: 58px 18px; border-radius: 14px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 28px; color: rgba(255,255,255,.9); }
+.skyline-selector.rows-editor-options-panel .browse-button:not(.action-popover-row):focus { background: #fff; color: #000; box-shadow: none; }
+.skyline-selector.rows-editor-options-panel .browse-button:not(.action-popover-row)[aria-checked="true"]:not(:focus) { background: transparent; }
+.rows-editor-options-panel .browse-button:not(.action-popover-row)[aria-disabled="true"] { opacity: .4; }
+.rows-editor-options-panel .details-option-subtext { margin-top: 2px; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 20px; opacity: .7; }
+.rows-editor-options-panel .details-option-title, .rows-editor-options-panel .details-option-subtext { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows-editor-options-panel .details-more-icon, .rows-editor-options-panel .details-option-check { position: absolute; inset-inline-start: 18px; top: 50%; transform: translateY(-50%); width: 26px; height: 20px; }
+.rows-editor-options-panel .details-more-sparkles { height: 36px; }
+.rows-editor-options-panel .browse-button { --icon-ink: #000; }
+.rows-editor-options-panel .browse-button:focus { --icon-ink: #fff; }
 @media (prefers-reduced-motion: reduce) {
-    .details-track-popover { animation-name: skyline-appear; }
+    .action-popover, .details-track-popover { animation-name: skyline-appear; }
 }
 /* TVTrailerStatusPill: 24 below a movie's action row (actionColumn spacing 24), or 14 under a series' episode rail. */
 .details-trailer-status { display: inline-flex; align-items: center; gap: 14px; margin: 24px 0 0; padding: 14px 26px; border-radius: 40px; background: rgba(0,0,0,.55); border: 1.2px solid rgba(255,255,255,.18); color: #fff; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 600; white-space: nowrap; }
@@ -1516,7 +1585,6 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .browse .signin-alert .signin-actions:has(> [data-focus="alert-discard"]) .browse-button { flex: none; }
 .browse .signin-alert .signin-actions .browse-button.skyline-destructive { color: #ff453a; }
 .browse .signin-alert .signin-actions .browse-button.skyline-destructive:focus { color: #000; }
-.details-option-subtext { display: block; font-size: 20px; line-height: 26px; opacity: .65; }
 /* Detail metrics are scoped here after the shared Home card and heading rules. */
 .browse:has(.details-hero) > .browse-section-title, .browse:has(.details-hero) .details-facts > .browse-section-title { margin-inline-start: 12px; margin-bottom: 14px; font-size: calc(36px * var(--silo-sf-cap-scale)); line-height: 43.2px; font-weight: 600; }
 .details-editorial .browse-title:has(.details-logo) { display: flex; align-items: flex-end; height: 160px; }
@@ -1861,12 +1929,6 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
     .calendar-event:focus .browse-art, .calendar-week .calendar-day:focus, .calendar-filters .browse-button:focus { transform: none; }
 }
 .card-actions-scrim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.75); }
-.card-actions-panel { width: 600px; max-height: 860px; overflow-y: auto; padding: 36px; border-radius: 18px; background: var(--silo-elevated); border: 1px solid rgba(255,255,255,.12); }
-.card-actions-panel .browse-section-title { margin-top: 0; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 34px; font-weight: 600; }
-.card-actions-panel .browse-text { font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 27px; font-weight: 400; }
-.card-actions-buttons { display: flex; flex-direction: column; }
-.card-actions-buttons .browse-button { margin: 8px 0; text-align: start; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 34px; font-weight: 600; }
-.card-actions-buttons [aria-disabled="true"] { opacity: .6; }
 
 .library-browse .skyline-content { top: 216px; left: 0; width: 1920px; height: 864px; }
 /* TVLibraryGridView: a 216pt clear spacer, then 32pt stack spacing above and below the control row. */
@@ -2020,13 +2082,13 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .personal-lists .personal-filters .browse-button:active { opacity: .82; }
 .personal-lists .personal-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); column-gap: 40px; row-gap: 60px; justify-items: center; width: 1760px; padding: 0; }
 .personal-lists .personal-grid .browse-card { width: 176px; margin: 0; padding: 0; border: 0; border-radius: 0; transition: none; }
-.personal-lists .personal-grid .browse-card:focus { transform: none; border-color: transparent; box-shadow: none; }
+.personal-lists .personal-grid .browse-card:is(:focus, .card-menu-open) { transform: none; border-color: transparent; box-shadow: none; }
 .personal-lists .personal-grid .browse-art { width: 176px; height: 264px; border-radius: 12px; transition: transform 120ms ease-out, box-shadow 120ms ease-out; }
-.personal-lists .personal-grid .browse-card:focus .browse-art { transform: scale(1.05); box-shadow: 0 8px 18px rgba(0,0,0,.45), 0 0 0 4px rgba(255,255,255,.7); }
+.personal-lists .personal-grid .browse-card:is(:focus, .card-menu-open) .browse-art { transform: scale(1.05); box-shadow: 0 8px 18px rgba(0,0,0,.45), 0 0 0 4px rgba(255,255,255,.7); }
 .personal-lists .personal-grid .browse-card-title { margin: 22px 0 0; padding: 0; font: 500 24px/29px var(--silo-font); color: rgba(237,237,237,.45); transition: color 120ms ease-out, text-shadow 120ms ease-out; }
 .personal-lists .personal-grid .browse-card-subtitle { margin: 4px 0 0; padding: 0; font: 400 20px/24px var(--silo-font); color: rgba(237,237,237,.32); transition: color 120ms ease-out, text-shadow 120ms ease-out; }
-.personal-lists .personal-grid .browse-card:focus .browse-card-title { color: #fff; font-weight: 500; text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
-.personal-lists .personal-grid .browse-card:focus .browse-card-subtitle { color: rgba(255,255,255,.92); font-weight: 400; text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
+.personal-lists .personal-grid .browse-card:is(:focus, .card-menu-open) .browse-card-title { color: #fff; font-weight: 500; text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
+.personal-lists .personal-grid .browse-card:is(:focus, .card-menu-open) .browse-card-subtitle { color: rgba(255,255,255,.92); font-weight: 400; text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
 .personal-lists .personal-loading,
 .personal-lists .personal-status,
 .personal-lists .personal-empty,
@@ -2055,7 +2117,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .personal-lists .personal-section-subtitle { margin: 0; font-size: 22px; font-weight: 400; color: rgba(237,237,237,.6); }
 .personal-lists .personal-status { font-size: 30px; }
 @media (prefers-reduced-motion: reduce) {
-    .personal-lists .personal-grid .browse-card:focus .browse-art,
+    .personal-lists .personal-grid .browse-card:is(:focus, .card-menu-open) .browse-art,
     .personal-lists .personal-filters .browse-button:focus { transform: none; }
 }
 
@@ -2576,34 +2638,23 @@ button.watch-party-seat-invite { box-sizing: content-box; padding: 0; margin: 0;
 .home-empty .search-state-icon svg { display: block; width: 54px; height: 44px; }
 .home-empty .search-state-title { margin: 0; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 34px; font-weight: 600; color: var(--silo-text); }
 .home-empty .search-state-description { margin: 0; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 27px; color: var(--silo-secondary); text-align: center; }
-/* cardActions.ts: the tvOS `.contextMenu` platter beside the focused card, measured from Apple's Continue Watching capture
-   (silo-apple 85679e7, simulator, 1920x1080): a 451 x ~405 platter with a 44 px radius and a thin light rim, 25 px right of
-   the card; rows on a 66 px pitch with the SF Symbol leading (centre 54 px in) and the label after it in medium weight, sized
-   so "Mark as Watched" spans Apple's 187 px (Inter runs wider than SF Pro at the same point size); the
-   focused row is a white 74 px capsule, 18 px in from each side; Remove is the system red. The screen behind is not dimmed. */
+/* Card, Request, and Live TV hold menus share .action-popover over a transparent scrim. */
 .card-menu-scrim { display: block; background: transparent; }
-.card-menu { position: fixed; display: flex; flex-direction: column; box-sizing: border-box; width: 451px; padding: 20px 16px; border: 2px solid rgba(255,255,255,.16); border-radius: 44px; background: rgba(255,255,255,.05); backdrop-filter: blur(40px); box-shadow: 0 24px 60px rgba(0,0,0,.35); animation: skyline-appear 150ms ease-out; }
-.card-menu-row { position: relative; isolation: isolate; display: flex; align-items: center; gap: 19px; box-sizing: border-box; min-height: 66px; margin: 0; padding: 17px 17px 17px 21px; border: 0; outline: none; background: transparent; color: #ededed; font: inherit; font-size: calc(25.7px * var(--silo-sf-cap-scale)); line-height: 32px; font-weight: 500; text-align: start; --icon-ink: #000; }
-/* The focus capsule is 74 px tall on the 66 px pitch, so it overhangs the row by 4 px above and below. */
-.card-menu-row:focus::before { content: ""; position: absolute; z-index: -1; top: -4px; right: 0; bottom: -4px; left: 0; border-radius: 37px; background: #fff; box-shadow: 0 8px 18px rgba(0,0,0,.35); }
-.card-menu-row:focus { color: #000; --icon-ink: #fff; }
-.card-menu-icon { display: flex; flex: none; order: -1; width: 30px; height: 30px; }
-/* The symbols are drawn on a 24-point grid with a 2.5-point margin; 33 px puts the glyph at Apple's 29 px, centred in the 30 px slot. */
-.card-menu-icon svg { flex: none; width: 33px; height: 33px; margin: -1.5px; }
-.card-menu-label { flex: 1 1 auto; min-width: 0; }
-.card-menu-label .card-menu-keep { white-space: nowrap; }
-.card-menu-destructive { color: #ff4245; }
-.card-menu-destructive:focus { color: #ff4245; }
-.card-menu-row[aria-disabled="true"] { opacity: .4; }
-/* The card menu's failure alert: the shared centred alert with its single OK across the button row. */
+/* Live TV hold menu (TVLiveTVGuideView / TVLiveTVGuideGrid): keep top bar visible and the anchor card/cell highlighted without editing liveTV.css. */
+.browse[data-view="live:menu"][data-view] .browse-nav[aria-hidden="true"] { visibility: visible; }
+.browse .live-tv-grid .live-tv-card.card-menu-open { outline: none; color: black; background: white; transform: scale(1.035); opacity: 1; }
+.browse .live-tv-grid .live-tv-card.card-menu-open .live-tv-play { background: white; color: black; }
+.browse .guide-grid .guide-row button.card-menu-open { background: white; color: black; transform: scale(1.015); z-index: 3; opacity: 1; }
+.browse .guide-grid .guide-row .guide-station.card-menu-open .live-tv-star::before { background: black; }
+@media (prefers-reduced-motion: reduce) {
+    .browse .live-tv-grid .live-tv-card.card-menu-open,
+    .browse .guide-grid .guide-row button.card-menu-open { transform: none; }
+}
+/* The card menu's failure alert and Request remove alert: the shared centred alert over a 45% dim scrim. */
 .card-alert-scrim { display: block; background: rgba(0,0,0,.45); }
 .card-alert-scrim .signin-actions { justify-content: center; }
 .card-alert-button { width: 100%; height: 66px; margin: 0; padding: 0 32px; border: 0; border-radius: 40px; outline: none; background: var(--silo-selected); color: #ededed; font: inherit; font-size: calc(30px * var(--silo-sf-cap-scale)); font-weight: 600; }
 .card-alert-button:focus { background: #fff; color: #000; }
-.card-menu-loading { display: block; background: transparent; outline: none; }
-/* cardActions.ts MENU_LIFT_*: while its menu is open the card's art is Apple's lifted preview, 1.1 about its centre and a
-   fifteenth of its width to the right, with no focus outline and the focused shadow kept. The caption stays put. */
-.browse .browse-card.card-menu-lifted .browse-art, .browse .browse-card.card-menu-lifted:focus .browse-art { transform: translateX(calc(100% / 15)) scale(1.1); outline-color: transparent; box-shadow: 0 8px 36px rgba(0,0,0,.45), 0 10px 40px rgba(0,0,0,.5); }
 
 /* Details tracking (#399). --silo-tracking's -0.015em was measured at Apple's unscaled sizes; at Apple's points times
    --silo-sf-cap-scale, Inter regular still runs wide, while medium and heavier Inter runs narrower than SF Pro. Each value
@@ -2818,16 +2869,15 @@ html[data-performance-mode] .browse :is(
     :is(.details-editorial, .audiobook-actions) .details-circle:is(:focus, [aria-expanded="true"]),
     .discovery-collection:not(.collection-poster):focus,
     .details-extra:focus .browse-still,
-    .details-season-chips .browse-button:focus,
+    .details-season-chips .browse-button:is(:focus, .card-menu-open),
     .browse-button.audiobook-pill:focus,
     .browse-button.audiobook-row:focus,
-    .browse-card.card-menu-lifted .browse-art
+    .browse-card.card-menu-open .browse-art
 ),
 html[data-performance-mode] :is(.audiobook-chapter[data-current="true"]:focus, .rows-editor .rows-editor-add-card:focus),
 html[data-performance-mode] .settings .settings-categories .browse-button:focus,
 html[data-performance-mode] .settings .settings-controls .browse-button:focus,
-html[data-performance-mode] .profile-editor .settings-controls .browse-button:focus,
-html[data-performance-mode] .card-menu-row:focus::before { box-shadow: none; }
+html[data-performance-mode] .profile-editor .settings-controls .browse-button:focus { box-shadow: none; }
 html[data-performance-mode] .rows-editor .rows-editor-row:focus { box-shadow: inset 0 0 0 2px #fff; }
 html[data-performance-mode] :is(.browse.requests-scene .requests-failure, .personal-failure) .browse-button:focus { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px #fff; }
-html[data-performance-mode] .personal-lists .personal-grid .browse-card:focus .browse-art { box-shadow: 0 0 0 4px rgba(255,255,255,.7); }
+html[data-performance-mode] .personal-lists .personal-grid .browse-card:is(:focus, .card-menu-open) .browse-art { box-shadow: 0 0 0 4px rgba(255,255,255,.7); }

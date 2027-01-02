@@ -1,9 +1,9 @@
 
 /* An outline has square corners before Chromium 94, which is when scrollbar-gutter arrived too. The focused poster draws its ring inside itself instead. */
 @supports not (scrollbar-gutter: stable) {
-    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-art { outline-color: transparent; }
+    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art { outline-color: transparent; }
     .browse .discovery-collection:not(.collection-poster):focus { outline: none; }
-    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-art::after,
+    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art:not(.home-still-frame)::after,
     .browse .discovery-collection:not(.collection-poster):focus::after {
         content: "";
         position: absolute;
@@ -13,7 +13,6 @@
         border-radius: inherit;
         pointer-events: none;
     }
-    .browse .browse-card.card-menu-lifted .browse-art::after { content: none; }
 }
 
 /* `scale` is a transform there, so a held button's .98 cannot multiply with the size its focus rule gives it. These are the products. */

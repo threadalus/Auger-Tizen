@@ -18,6 +18,7 @@ const metadataReads = (tv: Tv) => tv.fake.requests.filter(request => request.pat
 
 function population(): FakeDetails {
     const catalog = new FakeDetails();
+    catalog.cardUserState = true;
     // Series is wholly absent from the first 60 newest credits.
     for (const title of catalog.titles.values()) {
         if (title.type === "movie") catalog.add({ ...title, year: 2030 });

@@ -828,9 +828,8 @@ detailTest('More is an anchored popover with Apple ordering and immediate Back f
     assert.equal(panelBox.width, 560);
     assert.deepEqual(panelBox.buttons, [54, 54, 54]);
     await tv.remote(39);
-    assert.equal(await panel.count(), 0);
-    assert.equal(await tv.focused(), 'more');
-    await tv.page.keyboard.press('Enter');
+    assert.equal(await panel.count(), 1, 'Right does not close a root popover (TVActionPopoverMenu.swift:115)');
+    assert.equal(await tv.focused(), 'favorites');
     await tv.remote(10009);
     assert.equal(await panel.count(), 0);
     assert.equal(await tv.focused(), 'more');
@@ -853,24 +852,32 @@ detailTest('More ellipsis has three round six-pixel dots at rest and focus', asy
     }
 });
 
-detailTest('More uses available space below then above then bottom-pinned and clamps x', async tv => {
+detailTest('More uses TVActionMenuPlacement beside the trigger, flipping left near the right edge and clamping y', async tv => {
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
     await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
-    for (const [top, left, height] of [[250, 0, 0], [850, 1800, 0], [500, 800, 900]]) {
-        const style = await tv.page.addStyleTag({ content: `[data-focus="more"] { position: fixed !important; top: ${top}px !important; left: ${left}px !important; } ${height ? `.details-more-popover { height: ${height}px !important; }` : ''}` });
+    for (const [top, left, height] of [[250, 100, 0], [850, 1600, 0], [500, 800, 900]]) {
+        const style = await tv.page.addStyleTag({ content: `[data-focus="more"] { position: fixed !important; top: ${top}px !important; left: ${left}px !important; transition: none !important; } ${height ? `.details-more-popover { height: ${height}px !important; }` : ''}` });
         await tv.page.locator('[data-focus="more"]').focus();
         await tv.page.keyboard.press('Enter');
-        const placedBelow = top === 250;
-        const placement = await readLive(tv, below => {
+        const placement = await readLive(tv, () => {
             const panel = document.querySelector<HTMLElement>(".details-more-popover");
-            const anchor = document.querySelector('[data-focus="more"]');
+            const anchor = document.querySelector<HTMLElement>('[data-focus="more"]');
             if (panel === null || anchor === null || !panel.isConnected || !anchor.isConnected) return null;
             const bounds = anchor.getBoundingClientRect();
-            void below;
-            return { left: parseFloat(panel.style.left), top: parseFloat(panel.style.top), height: panel.offsetHeight, anchorTop: bounds.top, anchorBottom: bounds.bottom };
-        }, placedBelow, sample => sample.top === (height ? 1080 - 48 - sample.height : placedBelow ? sample.anchorBottom + 14 : sample.anchorTop - 14 - sample.height), "More popover placement");
-        assert.equal(placement.top, height ? 1080 - 48 - placement.height : placedBelow ? placement.anchorBottom + 14 : placement.anchorTop - 14 - placement.height);
-        assert.equal(placement.left, Math.max(48, Math.min(left!, 1920 - 48 - 560)));
+            return {
+                left: parseFloat(panel.style.left),
+                top: parseFloat(panel.style.top),
+                height: panel.offsetHeight,
+                anchorLeft: Math.round(bounds.left),
+                anchorRight: Math.round(bounds.right),
+                anchorTop: Math.round(bounds.top),
+                opensLeft: panel.dataset.opensLeft,
+            };
+        }, null, sample => sample.height > 0, "More popover placement");
+        const fitsRight = placement.anchorRight + 16 + 560 <= 1920 - 48;
+        assert.equal(placement.opensLeft, String(!fitsRight));
+        assert.equal(placement.left, fitsRight ? placement.anchorRight + 16 : placement.anchorLeft - 16 - 560);
+        assert.equal(placement.top, Math.max(48, Math.min(placement.anchorTop, 1080 - 48 - placement.height)));
         await tv.remote(10009);
         await style.evaluate(node => node.parentNode?.removeChild(node));
     }
@@ -1468,6 +1475,11 @@ for (const art of [
     for (const [key, expected] of Object.entries({ top: art.top, width: art.width, height: art.height, slotTop: 116, slotHeight: 160 })) {
         assert.ok(Math.abs(geometry[key as keyof typeof geometry] - expected) < 0.5, `${key}: ${JSON.stringify(geometry)}`);
     }
+    // TVDetailHero.swift:718: bottomLeading alignment -> left bottom in LTR, right bottom in RTL.
+    assert.equal(await tv.page.locator('.details-logo').evaluate(node => getComputedStyle(node).objectPosition), '0% 100%');
+    await tv.page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+    assert.equal(await tv.page.locator('.details-logo').evaluate(node => getComputedStyle(node).objectPosition), '100% 100%');
+    await tv.page.evaluate(() => { document.documentElement.dir = 'ltr'; });
 });
 
 detailTest('Hero uses measured series colours and genres only at rest', async tv => {
@@ -2009,7 +2021,7 @@ detailTest('Season primary playback refreshes a shared Auto change from another 
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.at(-1)?.subtitle?.kind), 'auto');
 });
 
-for (const [kind, id] of [['Movie', 'movie:m0001'], ['Episode', 'episode:s1e11'], ['Season', 'series:s1-S1']] as const) detailTest(`Long ${kind} titles keep every playback action inside a revealable hero`, async tv => {
+for (const [kind, id] of [['Movie', 'movie:m0001'], ['Episode', 'episode:s1e11'], ['Season', 'series:s1-S1']] as const) detailTest(`Long ${kind} titles keep Apple's fixed 690px clipped hero and pickers inside screen insets`, async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog instanceof FakeDetails);
     // Apple disables Audio for a file with no audio tracks; give the episode the movie's tracked file.
     catalog.fileIds.set('episode:s1e11', '42');
@@ -2031,27 +2043,15 @@ for (const [kind, id] of [['Movie', 'movie:m0001'], ['Episode', 'episode:s1e11']
     await tv.page.evaluate(() => document.fonts.ready);
     const geometry = await readLive(tv, () => {
         const hero = document.querySelector(".details-hero");
-        const actions = hero?.querySelector(".browse-actions");
-        if (hero === null || actions === null || actions === undefined || !hero.isConnected) return null;
-        return { heroBottom: hero.getBoundingClientRect().bottom, actionBottom: actions.getBoundingClientRect().bottom };
-    }, null, value => value.actionBottom <= value.heroBottom, "playback actions stay inside the hero");
-    assert.ok(geometry.actionBottom <= geometry.heroBottom, JSON.stringify(geometry));
-    // Programmatic focus does not end the opening Play claim the way a remote key does; let the last answers paint first.
+        if (hero === null || !hero.isConnected) return null;
+        return { height: Math.round(hero.getBoundingClientRect().height), overflow: getComputedStyle(hero).overflowY };
+    }, null, value => value.height === 690 && value.overflow === "clip", "fixed 690px clipped hero");
+    assert.deepEqual(geometry, { height: 690, overflow: "clip" });
     await answersPainted(tv);
-    const playback = kind === 'Season' ? 'next-episode' : kind === 'Movie' ? 'start-over' : 'play';
-    for (const key of [playback, 'audio', 'subtitles', 'more']) {
-        await tv.page.locator(`[data-focus="${key}"]`).focus();
-        const revealed = await readLive(tv, focusKey => {
-            const node = document.querySelector(`[data-focus="${focusKey}"]`);
-            if (node === null || !node.isConnected || document.activeElement !== node) return null;
-            const rect = node.getBoundingClientRect();
-            return { top: rect.top, bottom: rect.bottom };
-        }, key, value => value.top >= 0 && value.bottom <= 1080, `${key} remains revealable`);
-        assert.ok(revealed.top >= 0 && revealed.bottom <= 1080, JSON.stringify(revealed));
-    }
     // An episode's single version leaves Versions disabled (#720); the movie's two versions open its picker.
     for (const key of [...(kind === 'Movie' ? ['version'] : []), 'audio', 'subtitles']) {
-        await tv.page.locator(`[data-focus="${key}"]`).click();
+        await tv.page.locator(`[data-focus="${key}"]`).focus();
+        await tv.page.keyboard.press('Enter');
         const rect = await readLive(tv, () => {
             const panel = document.querySelector(".details-track-popover");
             if (panel === null || !panel.isConnected) return null;
@@ -2535,26 +2535,23 @@ for (const media of ['movie:m0001', 'series:s1']) {
         assert.deepEqual(symbols, [
             ...(media.startsWith('series') ? [['shuffle-series', 'shuffle'], ['series-overview', 'info.circle']] : []),
             ['favorites', 'heart'], ['watched', 'checkmark.circle'],
-            ...(media.startsWith('series') ? [['season-watched', 'checkmark.circle']] : []),
+            ...(media.startsWith('series') ? [['season-watched', 'checkmark.circle.fill']] : []),
             ['find-trailers', 'film.stack'], ['translate-description', 'translate'],
         ]);
     });
 
-    detailTest(`275 signed More header and focus shape on ${media}`, async tv => {
+    detailTest(`275 signed More headerless root and focus shape on ${media}`, async tv => {
         await tv.page.locator(`[data-section="recently_added"] [data-focus="${media}"]`).first().click();
         await tv.page.locator('[data-focus="more"]').click();
         await tv.jump(1000);
         const style = await readLive(tv, () => {
-            const header = document.querySelector('.details-more-popover h2');
+            const panel = document.querySelector('.details-more-popover');
             const focused = document.querySelector('.details-more-popover :focus');
-            if (header === null || focused === null) return null;
-            const h = getComputedStyle(header); const f = getComputedStyle(focused);
-            return { size: h.fontSize, weight: h.fontWeight, family: h.fontFamily, color: h.color, opacity: h.opacity, tracking: h.letterSpacing, padding: h.padding, margin: h.margin, radius: f.borderRadius };
+            if (panel === null || focused === null) return null;
+            const f = getComputedStyle(focused);
+            return { headers: panel.querySelectorAll('h1, h2, .action-popover-header').length, radius: f.borderRadius };
         }, null, value => value.radius !== '', 'settled More focus');
-        assert.equal(style.size, '14px'); assert.equal(style.weight, '400');
-        assert.ok(style.family.includes('monospace'), JSON.stringify(style));
-        assert.equal(style.color, 'rgba(255, 255, 255, 0.38)'); assert.equal(style.opacity, '1');
-        assert.equal(style.tracking, '3.64px'); assert.equal(style.padding, '8px 16px 10px'); assert.equal(style.margin, '0px');
+        assert.equal(style.headers, 0, 'TVActionPopoverMenu root has no visible title header');
         assert.equal(style.radius, '14px');
     });
 
@@ -2890,7 +2887,7 @@ detailTest('Details restores the hero from supporting rails and uses native sele
     assert.equal(await tv.page.locator('[data-focus="version"] .details-action-label').textContent(), 'Version');
     await tv.page.locator('[data-focus="version"]').click();
     const picker = tv.page.getByRole('dialog', { name: 'Version', exact: true });
-    assert.equal(await picker.locator('h2').textContent(), 'VERSION');
+    assert.equal(await picker.locator('h2').count(), 0);
     assert.match(await picker.locator('[data-focus="version:auto"]').textContent() ?? '', /Best match for this device/);
     await tv.remote(10009);
     await tv.page.locator('.details-people [data-focus]').first().focus();
@@ -3328,7 +3325,7 @@ detailTest("series shares the full detail hero and next-episode track selectors"
     assert.match(await tv.focused() ?? "", /^episode:/);
 });
 
-for (const media of ["movie:m0001", "series:s1"]) detailTest(`a wrapped ${media} title keeps playback controls inside its hero`, async tv => {
+for (const media of ["movie:m0001", "series:s1"]) detailTest(`a wrapped ${media} title keeps Apple's fixed 690px hero height`, async tv => {
     const catalog = tv.fake.catalog;
     assert.ok(catalog instanceof FakeDetails);
     const reply = catalog.route("GET", `/catalog/items/${encodeURIComponent(media)}`, "p-owner");
@@ -3344,11 +3341,11 @@ for (const media of ["movie:m0001", "series:s1"]) detailTest(`a wrapped ${media}
         const actions = hero?.querySelector(".browse-actions");
         if (hero === null || actions === null || actions === undefined || !hero.isConnected) return null;
         const box = hero.getBoundingClientRect();
-        return { height: box.height, bottom: box.bottom, actionBottom: actions.getBoundingClientRect().bottom, series };
-    }, media.startsWith("series"), value => value.actionBottom <= value.bottom && (value.series ? value.height === 690 : value.height >= 690), "wrapped title keeps actions inside the hero");
-    if (media.startsWith("series")) assert.equal(bounds.height, 690);
-    else assert.ok(bounds.height !== undefined && bounds.height >= 690);
-    assert.ok(bounds.actionBottom !== undefined && bounds.bottom !== undefined && bounds.actionBottom <= bounds.bottom, JSON.stringify(bounds));
+        return { height: Math.round(box.height), bottom: Math.round(box.bottom), actionBottom: Math.round(actions.getBoundingClientRect().bottom), overflow: getComputedStyle(hero).overflowY, series };
+    }, media.startsWith("series"), value => value.height === 690 && (value.series ? value.actionBottom <= value.bottom : value.overflow === "clip"), "wrapped title keeps Apple's 690px hero");
+    assert.equal(bounds.height, 690);
+    if (media.startsWith("series")) assert.ok(bounds.actionBottom <= bounds.bottom, JSON.stringify(bounds));
+    else assert.equal(bounds.overflow, "clip");
 });
 
 function readDetailEdges(): {

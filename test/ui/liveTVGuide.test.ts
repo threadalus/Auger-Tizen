@@ -84,14 +84,14 @@ async function open(count = 320, timezone = "Future/City", source = "profile", e
 
 async function holdSelect(tv: Tv) {
     await tv.down(13);
-    await tv.jump(650);
+    await tv.jump(500);
     await tv.up(13);
 }
 
 async function openDetails(tv: Tv) {
     await holdSelect(tv);
     assert.equal(await tv.focused(), "details");
-    assert.deepEqual(await tv.page.locator(".live-choices button").evaluateAll(nodes => nodes.map(n => n.dataset.focus)), ["details", "favorite"]);
+    assert.deepEqual(await tv.page.locator(".action-popover [data-focus]").evaluateAll(nodes => nodes.map(n => n.dataset.focus)), ["details", "favorite"]);
     await select(tv);
 }
 
@@ -583,8 +583,14 @@ test("Guide keeps its picture and station logos behind each menu without program
             if (panel === "menu") {
                 await key(tv, "channel:0").focus();
                 await holdSelect(tv);
-            } else await key(tv, panel === "filters" ? "scope" : "time").click();
-            await tv.page.locator(".live-cover." + panel).waitFor();
+                await tv.page.locator(".live-menu-scrim .action-popover.card-menu").waitFor();
+                assert.equal(await tv.page.locator(".live-menu-scrim").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "hold menu has no dim scrim");
+                assert.equal(await tv.page.locator(".browse-nav").evaluate(node => getComputedStyle(node).visibility), "visible", "top bar stays visible behind hold menu");
+                assert.equal(await tv.page.locator('.live-behind [data-focus="channel:0"]').evaluate(node => node.classList.contains("card-menu-open")), true);
+            } else {
+                await key(tv, panel === "filters" ? "scope" : "time").click();
+                await tv.page.locator(".live-cover." + panel).waitFor();
+            }
             if (panel === "filters") await key(tv, "group:News").waitFor();
             await tv.jump(500);
             assert.equal(await tv.page.locator(".live-behind img").count(), 4, panel);
@@ -763,7 +769,8 @@ for (const view of ["guide", "onNow"]) test(view + " announces a refused favorit
         await holdSelect(tv);
         await key(tv, "favorite").click();
         await tv.eventually(async () => tv.fake.heldReplies === 1, "held favorite");
-        await tv.remote(10009);
+        // TVActionMenu.swift:72: choosing Favorite closes the hold menu immediately and returns focus to the anchor.
+        assert.equal(await tv.page.locator(".action-popover.card-menu").count(), 0);
         await on(tv, "channel:" + id);
         const reads = () => tv.fake.requests.filter(r => r.path.startsWith(view === "guide" ? "/tv/guide?" : "/tv/on-now?")).length;
         const before = reads();
@@ -1982,17 +1989,26 @@ test("Live Select shows a star before saving and sends a second press after the 
         await on(tv, "channel:0");
         await holdSelect(tv);
         await key(tv, "favorite").focus();
+        assert.equal(await key(tv, "favorite").locator('svg[data-symbol="star"]').count(), 1);
         await select(tv);
         await tv.eventually(async () => tv.fake.heldReplies === 1, "first favorite held");
+        assert.equal(await tv.page.locator(".action-popover.card-menu").count(), 0, "choosing Favorite closes the hold menu");
+        assert.equal(await tv.focused(), "channel:0");
         assert.equal(await key(tv, "channel:0").locator(".live-tv-star").count(), 1);
+        await holdSelect(tv);
+        await key(tv, "favorite").focus();
         assert.match(await key(tv, "favorite").innerText(), /Remove/);
+        assert.equal(await key(tv, "favorite").locator('svg[data-symbol="star.slash"]').count(), 1);
         await select(tv);
+        assert.equal(await tv.page.locator(".action-popover.card-menu").count(), 0);
         assert.equal(await key(tv, "channel:0").locator(".live-tv-star").count(), 0);
         const writes = () => tv.fake.requests.filter(r => r.path === "/tv/favorites/0").map(r => r.method);
         assert.deepEqual(writes(), ["PUT"]);
         held.release();
         await tv.eventually(async () => writes().length === 2 && !tv.pendingReplies, "second favorite saved");
         assert.deepEqual(writes(), ["PUT", "DELETE"]);
+        await holdSelect(tv);
+        await key(tv, "favorite").focus();
         assert.match(await key(tv, "favorite").innerText(), /Add/);
     } finally { held.release(); await tv.page.context().close(); }
 });

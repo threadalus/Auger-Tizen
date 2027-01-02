@@ -21,7 +21,7 @@ export class FakeDetails extends FakeCatalog {
     set watched(value: boolean) { this.setMember("p-owner", "watched", "movie:m0001", value); }
     capability = true;
     /** Home and catalog cards carry `user_state` and, while in progress, `progress_updated_at`, as the server sends them. */
-    cardUserState = false;
+    override cardUserState = false;
     /** Cards carry `user_state.not_interested`, as a server that has the mark sends it; off, they read as an older server's, so a card menu offers no Not Interested row. */
     sendsNotInterested = false;
     empty = false;
@@ -141,6 +141,18 @@ export class FakeDetails extends FakeCatalog {
             return { status: 204 };
         }
         const reply = super.route(method, path, profileId, body);
+        if (reply?.status === 200 && url.pathname.endsWith("/seasons")) {
+            const match = /^\/catalog\/series\/([^/]+)\/seasons$/.exec(url.pathname);
+            const seriesId = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+            const body = object(reply.body, "seasons");
+            assert.ok(Array.isArray(body.items));
+            return { ...reply, body: { ...body, items: body.items.map((value: unknown) => {
+                const season = object(value, "season");
+                const number = typeof season.season_number === "number" ? season.season_number : undefined;
+                const userData = season.user_data !== null && typeof season.user_data === "object" ? season.user_data : {};
+                return seriesId === undefined || number === undefined ? season : { ...season, user_data: { ...userData, played: this.episodesPlayed(seriesId, profileId, number) } };
+            }) } };
+        }
         if (reply?.status === 200 && url.pathname.endsWith("/episodes")) {
             const body = object(reply.body, "episodes");
             assert.ok(Array.isArray(body.items));
@@ -227,6 +239,7 @@ export class FakeDetails extends FakeCatalog {
             window_cursor: "synthetic-person-window", total: population.length, total_exact: true,
             effective_sort: { field: "year", order: descending ? "desc" : "asc" },
             items: population.slice(offset, offset + limit).map(title => ({ content_id: title.id, title: title.title, type: title.type, year: title.year, show_status: title.showStatus, last_air_date: title.lastAirDate,
+                ...(this.cardUserState ? { user_state: this.itemFlags(title.id, profileId) } : {}),
                 ...(title.poster === null ? {} : { poster_url: title.poster ?? `/art/${encodeURIComponent(title.id)}.svg` }) })),
             page: next === undefined ? { has_more: false } : { has_more: true, next_cursor: next },
         } };

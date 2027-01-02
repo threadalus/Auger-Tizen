@@ -43,16 +43,22 @@ const homeReads = (tv: Tv) => tv.fake.requests.filter(request => request.path.st
 async function hold(tv: Tv, continuing = false, id = "movie:m0001"): Promise<void> {
     await origin(tv, continuing, id).focus();
     await tv.down(13);
-    await tv.jump(650);
+    await tv.jump(500);
     await tv.up(13);
 }
 
-test("a Home card menu opens at once from the row, in Apple's order, with no title", async () => {
+test("a Home card menu opens at 500 ms (not 499 ms) from the row, in Apple's order, with no title", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv);
         const before = tv.fake.requests.length;
-        await hold(tv, true);
+        await pauseTvClock(tv);
+        await origin(tv, true).focus();
+        await tv.down(13);
+        await tv.jump(499);
+        assert.equal(await menu(tv).count(), 0, "hold threshold is 500 ms");
+        await tv.jump(1);
+        await tv.up(13);
         await menu(tv).waitFor();
         assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Continue Watching"]);
         assert.equal(tv.fake.requests.length, before, "the menu reads nothing; the row already holds its state");
@@ -72,10 +78,10 @@ test("a Home card menu opens at once from the row, in Apple's order, with no tit
     } finally { await tv.page.context().close(); }
 });
 
-const lifted = (tv: Tv, continuing = false, id = "movie:m0001") => origin(tv, continuing, id).evaluate(node => node.classList.contains("card-menu-lifted"));
+const menuOpen = (tv: Tv, continuing = false, id = "movie:m0001") => origin(tv, continuing, id).evaluate(node => node.classList.contains("card-menu-open"));
 const rect = (tv: Tv, selector: string) => tv.page.locator(selector).first().evaluate(node => { const b = node.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; });
 
-test("the open menu lifts its card's art as Apple's preview and places the platter beside it", async () => {
+test("the open menu keeps the card's normal 1.05x focus and places the 560px dark-glass popover beside it", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv);
@@ -83,40 +89,58 @@ test("the open menu lifts its card's art as Apple's preview and places the platt
         await origin(tv, true).focus();
         await tv.jump(300);
         await tv.page.waitForTimeout(300);
+        const focusedArt = await rect(tv, art);
         await hold(tv, true);
         await menu(tv).waitFor();
         await tv.page.waitForTimeout(400);
-        assert.equal(await lifted(tv, true), true);
-        // The four-row menu keeps the same centre as the five-row menu after losing one 66 px row.
-        assert.deepEqual(await rect(tv, art), [86, 663, 396, 220]);
-        const platter = await rect(tv, ".card-menu");
-        assert.equal(platter[0], 509);
-        assert.ok(Math.abs((platter[1] ?? 0) - 630) <= 2, `platter top ${platter[1]}`);
-        assert.equal(await tv.page.locator(art).evaluate(node => getComputedStyle(node).outlineColor), "rgba(0, 0, 0, 0)", "no focus outline on the preview");
-        const caption = await rect(tv, '[data-section="continue_watching"] [data-focus="movie:m0001"] .browse-card-title');
-        assert.equal(caption[0], 80, "the caption does not move");
+        assert.equal(await menuOpen(tv, true), true);
+        // Card keeps its normal 1.05x focused artwork box and outline, with no 1.1x lift or rightward shift.
+        assert.deepEqual(await rect(tv, art), focusedArt);
+        assert.equal(await tv.page.locator(art).evaluate(node => getComputedStyle(node).outlineColor), "rgba(255, 255, 255, 0.7)", "focused outline stays while menu is open");
+        const popover = await tv.page.locator(".card-menu").evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            const first = node.querySelector<HTMLElement>(".card-menu-row")!;
+            const destructive = node.querySelector<HTMLElement>(".card-menu-destructive")!;
+            return {
+                left: Math.round(box.left), top: Math.round(box.top), width: Math.round(box.width),
+                radius: style.borderTopLeftRadius, padding: style.padding, background: style.backgroundColor,
+                shadow: style.boxShadow, rowRadius: getComputedStyle(first).borderTopLeftRadius,
+                destructiveRest: getComputedStyle(destructive).color,
+            };
+        });
+        assert.equal(popover.width, 560);
+        assert.equal(popover.left, 80 + 360 + 16, "16 px gap right of unscaled 360px art at x=80");
+        assert.equal(popover.radius, "22px");
+        assert.equal(popover.padding, "14px");
+        assert.equal(popover.background, "rgba(0, 0, 0, 0.45)");
+        assert.equal(popover.shadow, "rgba(255, 255, 255, 0.1) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0.45) 0px 18px 32px 0px");
+        assert.equal(popover.rowRadius, "14px");
+        assert.equal(popover.destructiveRest, "rgb(255, 69, 58)");
+        await tv.page.locator(".card-menu-destructive").focus();
+        assert.equal(await tv.page.locator(".card-menu-destructive").evaluate(node => getComputedStyle(node).color), "rgb(0, 0, 0)", "focused destructive row uses dark ink on white");
         await tv.remote(10009);
-        assert.equal(await lifted(tv, true), false, "Back drops the lift");
+        assert.equal(await menuOpen(tv, true), false, "Back drops card-menu-open");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
 
-test("the lift ends on every close: a chosen row, a redraw that closes, and the alert", async () => {
+test("card-menu-open ends on every close: a chosen row, a redraw that closes, and the alert", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv);
         await hold(tv);
         const answer = tv.fake.hold("/favorites/movie%3Am0001", true);
         await row(tv, "Add to Favorites").click();
-        assert.equal(await lifted(tv), false, "choosing a row drops the lift");
+        assert.equal(await menuOpen(tv), false, "choosing a row drops card-menu-open");
         await tv.eventually(async () => catalog.mutations.length === 1, "favorite sent");
         await hold(tv);
-        assert.equal(await lifted(tv), true);
+        assert.equal(await menuOpen(tv), true);
         answer.release();
         await row(tv, "Remove from Favorites").waitFor();
-        assert.equal(await lifted(tv), true, "a redraw keeps the lift");
+        assert.equal(await menuOpen(tv), true, "a redraw keeps card-menu-open");
         await tv.remote(10009);
-        assert.equal(await lifted(tv), false);
+        assert.equal(await menuOpen(tv), false);
         // The favorite write refreshes Home; a refresh answered after the dismissal reaches the fake would drop the card before the test releases it.
         await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "answers delivered");
         await afterPaint(tv);
@@ -125,23 +149,23 @@ test("the lift ends on every close: a chosen row, a redraw that closes, and the 
         await row(tv, "Remove from Continue Watching").click();
         await tv.eventually(async () => catalog.mutations.length === 2, "dismissal sent");
         await hold(tv, true);
-        assert.equal(await lifted(tv, true), true);
+        assert.equal(await menuOpen(tv, true), true);
         dismissal.release();
         await tv.eventually(async () => await menu(tv).count() === 0, "the landed Remove closes the menu");
-        assert.equal(await tv.page.locator(".card-menu-lifted").count(), 0, "a redraw that closes drops the lift");
+        assert.equal(await tv.page.locator(".card-menu-open").count(), 0, "a redraw that closes drops card-menu-open");
         await hold(tv);
         catalog.mutationFailure = problem(400, "validation_failed", "Not applied");
         const write = tv.fake.hold("/watched/movie%3Am0001", true);
         await row(tv, "Mark as Watched").click();
         await hold(tv);
-        assert.equal(await lifted(tv), true);
+        assert.equal(await menuOpen(tv), true);
         write.release();
         await tv.eventually(async () => await row(tv, "Mark as Watched").getAttribute("aria-disabled") === null, "the failed change re-enables the menu");
         assert.equal(await tv.page.getByRole("alertdialog").count(), 0, "the failure waits for the reopened menu to close");
-        assert.equal(await lifted(tv), true, "the open menu keeps its lifted preview");
+        assert.equal(await menuOpen(tv), true, "the open menu keeps card-menu-open");
         await tv.remote(10009);
         await tv.page.getByRole("alertdialog").waitFor();
-        assert.equal(await tv.page.locator(".card-menu-lifted").count(), 0, "the alert drops the lift");
+        assert.equal(await tv.page.locator(".card-menu-open").count(), 0, "the alert drops card-menu-open");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -628,29 +652,28 @@ test("a pending Details change keeps the card menu's changes locked until it lan
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv);
-        await origin(tv).click();
-        await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+        await openSeries(tv);
         const watchlist = tv.page.locator('.browse [data-focus="watchlist"]').first();
         await watchlist.waitFor({ timeout: 1500 });
         await tv.eventually(async () => await watchlist.getAttribute("aria-disabled") !== "true" && tv.pendingReplies === 0, "Details personal actions ready");
-        const first = tv.fake.hold("/watchlist/movie%3Am0001", true);
+        const first = tv.fake.hold("/watchlist/series%3As1", true);
         // Details' personal reads can still repaint the button under a first press; press again only while no write has been sent.
         await tv.eventually(async () => {
             if (catalog.mutations.length === 0) await watchlist.click({ timeout: 2000 }).catch(() => undefined);
             return catalog.mutations.length === 1;
         }, "Details write dispatched");
-        const related = tv.page.locator('[data-detail-section="related"] [data-focus="movie:m0002"]');
-        await related.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        const watched = row(tv, "Mark as Watched");
+        const episode = episodeCard(tv, "episode:s1e12");
+        await episode.focus(); await tv.down(13); await tv.jump(500); await tv.up(13);
+        const watched = row(tv, "Mark Episode Unwatched");
         await watched.waitFor();
         assert.equal(await watched.getAttribute("aria-disabled"), "true", "Details' pending write disables the menu's changes");
         await watched.dispatchEvent("click");
-        assert.deepEqual(catalog.mutations, ["PUT /watchlist/movie%3Am0001"]);
+        assert.deepEqual(catalog.mutations, ["PUT /watchlist/series%3As1"]);
         first.release();
-        await tv.eventually(async () => await row(tv, "Mark as Watched").getAttribute("aria-disabled") === null, "Details completion re-enables the open menu");
-        await row(tv, "Mark as Watched").click();
+        await tv.eventually(async () => await row(tv, "Mark Episode Unwatched").getAttribute("aria-disabled") === null, "Details completion re-enables the open menu");
+        await row(tv, "Mark Episode Unwatched").click();
         await tv.eventually(async () => catalog.mutations.length === 2, "menu write dispatched");
-        assert.equal(catalog.mutations[1], "POST /watched/movie%3Am0002");
+        assert.equal(catalog.mutations[1], "DELETE /watched/episode%3As1e12");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -787,10 +810,11 @@ test("card actions pointer contextmenu shares the menu, plain left click retains
     } finally { await tv.page.context().close(); }
 });
 
-for (const surface of ["library-shelf", "library-grid", "collection", "search", "related", "person-preview", "season", "episode"] as const) test(`card quick-actions reach ${surface} and exclude navigation/input`, async () => {
+for (const surface of ["library-shelf", "library-grid", "collection", "search", "related", "person-preview", "season", "episode"] as const) test(`card quick-actions reach ${surface} and exclude navigation/input and related`, async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        await start(tv, false);
+        // Real profile-scoped catalog endpoints carry user_state; library-shelf tests a row without user_state.
+        await start(tv, surface !== "library-shelf");
         if (surface === "library-shelf" || surface === "library-grid" || surface === "collection") {
             await tv.page.locator('[data-focus="movies"]').click();
             await tv.page.locator('.browse[data-view="library:12"] .browse-card:not(.discovery-collection)').first().waitFor();
@@ -801,7 +825,7 @@ for (const surface of ["library-shelf", "library-grid", "collection", "search", 
             if (surface === "collection") {
                 await selectLibraryMode(tv, "Collections");
                 const fan = tv.page.locator('.browse .discovery-collection').first();
-                await fan.focus(); await tv.down(13); await tv.jump(700); await tv.up(13);
+                await fan.focus(); await tv.down(13); await tv.jump(550); await tv.up(13);
                 assert.equal(await menu(tv).count(), 0);
                 await fan.click();
                 await tv.page.locator('.browse .browse-grid .browse-card').first().waitFor();
@@ -809,7 +833,7 @@ for (const surface of ["library-shelf", "library-grid", "collection", "search", 
         } else if (surface === "search") {
             await tv.page.locator('[data-focus="search"]').click();
             await tv.page.fill("#browse-search", "Movie");
-            await tv.down(13); await tv.jump(700); await tv.up(13);
+            await tv.down(13); await tv.jump(550); await tv.up(13);
             assert.equal(await menu(tv).count(), 0);
             await tv.page.locator('.browse .browse-grid .browse-card').first().waitFor();
         } else {
@@ -824,8 +848,6 @@ for (const surface of ["library-shelf", "library-grid", "collection", "search", 
         }
         const card = surface === "season" ? tv.page.locator('[data-focus="season:1"]') : surface === "episode" ? tv.page.locator('.details-episodes .browse-card').first() : surface === "related" ? tv.page.locator('.browse [data-detail-section="related"] .browse-card').first() : tv.page.locator('.browse .browse-card:not(.discovery-collection)').first();
         const id = surface === "season" ? "series:s1-S1" : await card.getAttribute("data-focus");
-        // The page's own answers repaint its cards, and resting on a card starts a preview read.
-        // Rest on the card until a full rest starts no request, so only the hold's reads are counted below.
         await tv.eventually(async () => {
             const requests = tv.fake.requests.length;
             await card.focus();
@@ -834,22 +856,26 @@ for (const surface of ["library-shelf", "library-grid", "collection", "search", 
             return tv.pendingReplies === 0 && tv.fake.requests.length === requests;
         }, "the card's rest reads done");
         const before = tv.fake.requests.length;
-        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        await menu(tv).locator('[data-focus="watched"]').waitFor();
+        await card.focus(); await tv.down(13); await tv.jump(500); await tv.up(13);
         const reads = tv.fake.requests.slice(before).filter(r => r.path.split("?")[0] === `/catalog/items/${encodeURIComponent(id ?? "")}`);
+        assert.equal(reads.length, 0, "holding Select never blocks on a pre-open catalog item fetch");
+        if (surface === "related") {
+            // TVSimilarRail.swift:70-90 passes contentId: nil, userState: nil -> no hold menu.
+            assert.equal(await menu(tv).count(), 0, "Related cards have no hold menu");
+            assert.equal(await tv.focused(), await card.getAttribute("data-focus"));
+            assert.deepEqual(tv.console, []);
+            return;
+        }
+        await menu(tv).locator('[data-focus="watched"]').waitFor();
         if (surface === "library-shelf") {
-            // A library shelf is a SectionRow like Home's: it opens from the row, and these rows carry no user state.
-            assert.equal(reads.length, 0);
             assert.deepEqual(await rowLabels(tv), ["Mark as Watched"]);
+        } else if (surface === "season") {
+            assert.deepEqual(await rowLabels(tv), ["Mark Season Unwatched"]);
+        } else if (surface === "episode") {
+            assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Add to Favorites", "Add to watchlist"], "episode rail shows TVEpisodeRail post-#1253 rows only");
+            assert.equal(await menu(tv).locator('[data-focus="episode-information"], [data-focus="card-play"]').count(), 0);
         } else {
-            assert.equal(reads.length, surface === "episode" ? 0 : 1, "only the rested episode already has its item");
-            // TVSeriesDetailView.swift:632-643: the season pill's menu is Mark Season Watched or Unwatched alone.
-            if (surface === "season") assert.deepEqual(await rowLabels(tv), ["Mark Season Unwatched"]);
-            else if (surface === "episode") {
-                assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Add to Favorites", "Add to watchlist"], "episode rail shows TVEpisodeRail post-#1253 rows only");
-                assert.equal(await menu(tv).locator('[data-focus="episode-information"], [data-focus="card-play"]').count(), 0);
-            }
-            else assert.equal(await menu(tv).getByRole("menuitem").count(), 3);
+            assert.equal(await menu(tv).getByRole("menuitem").count(), 3);
         }
         await tv.remote(10009);
         assert.equal(await menu(tv).count(), 0);
@@ -858,7 +884,7 @@ for (const surface of ["library-shelf", "library-grid", "collection", "search", 
     } finally { await tv.page.context().close(); }
 });
 
-test("a fresh Select while a card's item is still reading cannot activate the card underneath", async () => {
+test("holding Select on a catalog card with no user state does nothing silently without fetching", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv, false);
@@ -868,44 +894,54 @@ test("a fresh Select while a card's item is still reading cannot activate the ca
         const card = tv.page.locator('.browse .browse-grid .browse-card').first();
         await card.waitFor();
         const id = await card.getAttribute("data-focus") ?? "";
-        const read = tv.fake.hold(`/catalog/items/${encodeURIComponent(id)}`, true);
-        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        await tv.eventually(async () => tv.fake.requests.some(r => r.path.startsWith(`/catalog/items/${encodeURIComponent(id)}`)), "item read held");
-        const view = await tv.page.locator(".browse").getAttribute("data-view");
-        await tv.page.keyboard.press("Enter");
-        await tv.jump(700);
-        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), view, "the card underneath did not open");
-        assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
-        read.release();
-        await menu(tv).waitFor();
-        await tv.remote(10009);
-        assert.equal(await tv.focused(), id);
+        const before = tv.fake.requests.length;
+        await card.focus(); await tv.down(13); await tv.jump(500); await tv.up(13);
+        await tv.jump(200);
+        assert.equal(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/")).length, 0, "no pre-open catalog read");
+        assert.equal(await menu(tv).count(), 0, "no empty menu");
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0, "no failure alert");
+        assert.equal(await tv.focused(), id, "focus stays on the card");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
 
-test("a card whose item cannot be read shows the alert instead of an empty menu", async () => {
+test("card menu keeps physical right/left placement in RTL, mirrors row interiors, and ellipsizes long labels", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        await start(tv, false);
-        await tv.page.locator('[data-focus="movies"]').click();
-        await tv.page.locator('.browse[data-view="library:12"] .browse-card:not(.discovery-collection)').first().waitFor();
-        await selectLibraryMode(tv, "Browse");
-        const card = tv.page.locator('.browse .browse-grid .browse-card').first();
-        await card.waitFor();
-        const id = await card.getAttribute("data-focus") ?? "";
-        tv.fake.script(`/catalog/items/${encodeURIComponent(id)}?image_size=large`, problem(404, "not_found", "Not found"));
-        // The alert lands while the opening hold is still down: its release is swallowed, and the next fresh Select is the alert's.
-        await card.focus(); await tv.down(13); await tv.jump(650);
-        const alert = tv.page.getByRole("alertdialog", { name: "Couldn't Update Item" });
-        await alert.waitFor();
-        assert.equal(await alert.locator(".signin-alert-text").innerText(), "Your change wasn't saved. Please try again.");
-        assert.deepEqual(await alert.getByRole("button").allInnerTexts(), ["OK"]);
-        await tv.up(13);
-        assert.equal(await menu(tv).count(), 0);
-        await tv.page.keyboard.press("Enter");
-        assert.equal(await tv.page.getByRole("alertdialog").count(), 0, "the first fresh Select dismisses the alert");
-        assert.equal(await tv.focused(), id);
+        await start(tv);
+        await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });
+        await hold(tv, true);
+        const metrics = await tv.page.evaluate(() => {
+            const card = document.querySelector<HTMLElement>('[data-section="continue_watching"] [data-focus="movie:m0001"]');
+            const art = card?.querySelector<HTMLElement>(".browse-art");
+            const panel = document.querySelector<HTMLElement>(".action-popover.card-menu");
+            const row = panel?.querySelector<HTMLElement>(".action-popover-row");
+            const icon = row?.querySelector<HTMLElement>(".action-popover-icon");
+            const label = row?.querySelector<HTMLElement>(".action-popover-title");
+            if (!art || !panel || !row || !icon || !label) return null;
+            const artBox = art.getBoundingClientRect();
+            const panelBox = panel.getBoundingClientRect();
+            const iconBox = icon.getBoundingClientRect();
+            const labelBox = label.getBoundingClientRect();
+            const labelStyle = getComputedStyle(label);
+            return {
+                panelLeft: panelBox.left,
+                artRight: artBox.right,
+                artLeft: artBox.left,
+                opensLeft: panel.dataset.opensLeft,
+                iconRightOfLabel: iconBox.left > labelBox.left,
+                overflow: labelStyle.textOverflow,
+                whiteSpace: labelStyle.whiteSpace,
+            };
+        });
+        assert.ok(metrics !== null);
+        // In RTL the first card is near the right edge, so physical right-first flips to physical left.
+        assert.equal(metrics.opensLeft, "true");
+        assert.ok(metrics.panelLeft < metrics.artLeft, "placed on physical left when near right viewport edge");
+        assert.equal(metrics.iconRightOfLabel, true, "interior row mirrors in RTL with icon on leading right");
+        assert.equal(metrics.overflow, "ellipsis");
+        assert.equal(metrics.whiteSpace, "nowrap");
+        await tv.remote(10009);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -1331,45 +1367,7 @@ test("a late season answer cannot undo an episode change on a rebuilt rail", asy
     } finally { await tv.page.context().close(); }
 });
 
-test("a menu read started during a Details change loses to its answer, then a fresh read wins", async () => {
-    const tv = await openTv(browser, { app: "browse" });
-    try {
-        const catalog = await start(tv);
-        const id = "movie:m0001";
-        const path = "/catalog/items/movie%3Am0001";
-        tv.fake.script("/recommendations/similar/movie%3Am0001?limit=12&image_size=small",
-            { status: 200, body: { items: [{ content_id: id, type: "movie", title: "The Last Signal" }] } });
-        await origin(tv).click();
-        const related = tv.page.locator('[data-detail-section="related"] [data-focus="movie:m0001"]');
-        await related.waitFor();
-        const watchlist = tv.page.locator('.browse [data-focus="watchlist"]').first();
-        await tv.eventually(async () => await watchlist.getAttribute("aria-disabled") !== "true" && tv.pendingReplies === 0, "Details ready");
-        const old = catalog.route("GET", path, "p-owner");
-        assert.ok(old);
-        const write = tv.fake.hold("/watchlist/movie%3Am0001", true);
-        await watchlist.click();
-        await tv.eventually(async () => tv.fake.heldReplies === 1, "Details write pending");
-        const read = tv.fake.hold(path, true);
-        tv.fake.script(path + "?image_size=large", old, old);
-        const before = tv.fake.requests.length;
-        await related.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        await tv.eventually(async () => tv.fake.heldReplies === 2, "older item answer held");
-        write.release();
-        await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path === "/watchlist/movie%3Am0001/membership") && tv.pendingReplies === 1, "Details readback finished");
-        read.release();
-        await menu(tv).waitFor();
-        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Remove from Watchlist"]);
-        assert.deepEqual(catalog.mutations, ["PUT /watchlist/movie%3Am0001"]);
-        await tv.remote(10009);
-        await related.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        await menu(tv).waitFor();
-        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
-        assert.deepEqual(tv.fake.requests.slice(before).filter(r => r.path.split("?")[0] === path).map(r => r.method), ["GET", "GET"]);
-        assert.deepEqual(tv.console, []);
-    } finally { await tv.page.context().close(); }
-});
-
-test("a card's menu keeps an accepted Details change when every later read fails", async () => {
+test("a card's menu keeps an accepted Details change without fetching", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv);
@@ -1388,9 +1386,9 @@ test("a card's menu keeps an accepted Details change when every later read fails
         await tv.remote(10009);
         await tv.remote(10009);
         await origin(tv).waitFor();
-        tv.fake.script("/catalog/items/movie%3Am0001?image_size=large", problem(404, "not_found", "Not found"));
+        const beforeHold = tv.fake.requests.length;
         await hold(tv);
-        await tv.eventually(async () => tv.pendingReplies === 0 && await tv.page.locator(".card-menu-loading").count() === 0, "the menu's reads settled");
+        assert.equal(tv.fake.requests.slice(beforeHold).filter(r => r.path.startsWith("/catalog/items/")).length, 0);
         assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Remove from Watchlist"]);
         assert.deepEqual(catalog.mutations, ["PUT /watchlist/movie%3Am0001"]);
     } finally { await tv.page.context().close(); }
@@ -1448,7 +1446,7 @@ test("a failed focused episode read keeps the watched row without a retry or upd
     } finally { await tv.page.context().close(); }
 });
 
-test("a standalone season opens the episode menu before the item arrives and keeps a newer watched change", async () => {
+test("a standalone season opens the episode menu immediately from known played state and updates watched", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv, false);
@@ -1460,25 +1458,18 @@ test("a standalone season opens the episode menu before the item arrives and kee
         await card.waitFor();
         await tv.eventually(async () => tv.pendingReplies === 0, "season ready");
         const before = tv.fake.requests.length;
-        const read = tv.fake.hold(episodePath(id), true);
-        await card.focus(); await tv.down(13); await tv.jump(650);
+        await card.focus(); await tv.down(13); await tv.jump(500); await tv.up(13);
         assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched"]);
-        await tv.up(13);
-        await tv.eventually(async () => tv.fake.heldReplies === 1, "season item answer held");
-        await tv.remote(10009);
+        assert.deepEqual(singles(tv, before), []);
         const write = tv.fake.hold("/watched/episode%3As1e12", true);
-        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        await row(tv, "Add to Watchlist").waitFor();
         await row(tv, "Mark as Unwatched").click();
         await tv.eventually(async () => catalog.mutations.length === 1, "watched change sent");
-        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        await card.focus(); await tv.down(13); await tv.jump(500); await tv.up(13);
         assert.equal(await menu(tv).locator('[data-focus="watched"]').getAttribute("aria-disabled"), "true");
         write.release();
         await row(tv, "Mark as Watched").waitFor();
-        read.release();
-        await tv.eventually(async () => tv.pendingReplies === 0, "cancelled item read finished");
-        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
-        assert.deepEqual(singles(tv, before), [id, id]);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched"]);
+        assert.deepEqual(singles(tv, before), []);
         assert.deepEqual(catalog.mutations, ["DELETE /watched/episode%3As1e12"]);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
@@ -1541,15 +1532,15 @@ test("a standalone season refresh replaces the episode menu's watched flag witho
         await tv.page.locator('[data-focus="series:s1-S1"]').click();
         const card = tv.page.locator('.browse-episode[data-focus="episode:s1e12"]');
         await card.click({ button: "right" });
-        await row(tv, "Add to Watchlist").waitFor();
+        await row(tv, "Mark as Watched").waitFor();
         assert.equal(await row(tv, "Mark as Watched").count(), 1);
         await tv.remote(10009);
         await tv.page.locator('[data-focus="more"]').click();
         await tv.page.getByRole("button", { name: "Mark Season Watched", exact: true }).click();
         await card.locator(".browse-watched").waitFor();
         const before = tv.fake.requests.length;
-        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
-        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Add to Favorites", "Add to Watchlist"]);
+        await card.focus(); await tv.down(13); await tv.jump(500); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched"]);
         assert.deepEqual(singles(tv, before), []);
         assert.deepEqual(batches(tv), []);
     } finally { await tv.page.context().close(); }
@@ -1610,11 +1601,10 @@ async function addToWatchlistInDetails(tv: Tv, catalog: FakeDetails, card = orig
     await tv.remote(10009);
 }
 
-for (const surface of ["related", "box set", "collections"] as const) test(`a ${surface} card's menu shows what its own row listed over an older answer`, async () => {
+for (const surface of ["box set", "collections"] as const) test(`a ${surface} card's menu shows what its own row listed over an older answer with zero item reads`, async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const card = { content_id: "movie:m0002", type: "movie", title: "Movie 0002", user_state: { played: true, is_favorite: true, in_watchlist: true } };
-        await tv.page.route("**/api/v2/recommendations/similar/**", route => route.fulfill({ json: { items: surface === "related" ? [card] : [], page: { has_more: false } } }));
         await tv.page.route("**/api/v2/catalog/items/*/box-set?**", route => route.fulfill({ json: surface === "box set" ? { box_set: { id: "1241", library_id: "12", title: "Box", movie_count: 1, played_count: 1, items: [card] } } : {} }));
         await tv.page.route("**/api/v2/catalog/items/*/collections?**", route => route.fulfill({ json: surface === "collections"
             ? { items: [{ id: "c1", source: "library", title: "Crime classics", item_count: 1, library_id: "1" }], preview_items: [card] } : { items: [] } }));
@@ -1623,16 +1613,15 @@ for (const surface of ["related", "box set", "collections"] as const) test(`a ${
         assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
         await tv.remote(10009);
         await origin(tv).click();
-        const shelf = surface === "related" ? '[data-detail-section="related"]' : surface === "box set" ? ".box-set-row:not(.item-collections-row)" : ".item-collections-row";
+        const shelf = surface === "box set" ? ".box-set-row:not(.item-collections-row)" : ".item-collections-row";
         const listed = tv.page.locator(`${shelf} [data-focus="movie:m0002"]`);
         await listed.waitFor();
-        tv.fake.script("/catalog/items/movie%3Am0002?image_size=large", problem(404, "not_found", "Not found"));
         await listed.focus();
         const before = tv.fake.requests.length;
-        await tv.down(13); await tv.jump(650); await tv.up(13);
-        await tv.eventually(async () => tv.pendingReplies === 0 && await tv.page.locator(".card-menu-loading").count() === 0, "the menu's reads settled");
+        await tv.down(13); await tv.jump(500); await tv.up(13);
+        await menu(tv).waitFor();
         assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Remove from Favorites", "Remove from Watchlist"]);
-        assert.equal(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/movie%3Am0002")).length, surface === "related" ? 1 : 0, "a Related card reads its item, and a failed read leaves the listed rows");
+        assert.equal(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/movie%3Am0002")).length, 0);
         assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
     } finally { await tv.page.context().close(); }
 });
@@ -1671,60 +1660,27 @@ for (const change of ["an artwork upgrade", "a page append"] as const) test(`${c
     } finally { await tv.page.context().close(); }
 });
 
-test("a successful item read with no actions returns focus silently", async () => {
-    const tv = await openTv(browser, { app: "browse" });
-    try {
-        const catalog = await start(tv, false);
-        await tv.page.locator('[data-focus="movies"]').click();
-        await selectLibraryMode(tv, "Browse");
-        const card = tv.page.locator('.browse-grid [data-focus="movie:m0002"]');
-        await card.focus();
-        const path = "/catalog/items/movie%3Am0002";
-        const answer = catalog.route("GET", path, "p-owner");
-        assert.ok(answer && typeof answer.body === "object");
-        tv.fake.script(path + "?image_size=large", { status: 200, body: { ...answer.body, user_state: undefined, user_data: undefined } });
-        const before = tv.fake.requests.length;
-        await card.click({ button: "right" });
-        await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path.startsWith(path)) && tv.pendingReplies === 0, "item answered");
-        await afterPaint(tv);
-        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
-        assert.equal(await menu(tv).count(), 0);
-        assert.equal(await tv.focused(), "movie:m0002");
-    } finally { await tv.page.context().close(); }
-});
-
-test("a season pill's menu follows Mark Series Watched in Details even when its own read fails", async () => {
+test("a season pill's menu opens synchronously from its listed watched flag with zero item reads", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv, false);
         await openSeries(tv);
-        tv.fake.script("/catalog/items/series%3As1-S1?image_size=large", problem(404, "not_found", "Season unavailable"));
+        const before = tv.fake.requests.length;
+        await tv.page.locator('[data-focus="season:1"]').focus();
+        await tv.down(13); await tv.jump(500); await tv.up(13);
+        await menu(tv).waitFor();
+        assert.equal(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/series%3As1-S1")).length, 0);
+        assert.deepEqual(await rowLabels(tv), ["Mark Season Unwatched"]);
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "season:1");
         await tv.page.locator('[data-focus="more"]').click();
         await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).click();
         await tv.eventually(async () => catalog.mutations.length === 1 && tv.pendingReplies === 0, "series marked watched");
         await afterPaint(tv);
         await tv.page.locator('[data-focus="season:1"]').focus();
-        await tv.down(13); await tv.jump(650); await tv.up(13);
+        await tv.down(13); await tv.jump(500); await tv.up(13);
         await menu(tv).waitFor();
         assert.deepEqual(await rowLabels(tv), ["Mark Season Unwatched"]);
-    } finally { await tv.page.context().close(); }
-});
-
-test("a failed season pill read keeps the listed watched action", async () => {
-    const tv = await openTv(browser, { app: "browse" });
-    try {
-        await start(tv, false);
-        await openSeries(tv);
-        const path = "/catalog/items/series%3As1-S1?image_size=large";
-        tv.fake.script(path, problem(404, "not_found", "Season unavailable"));
-        const before = tv.fake.requests.length;
-        await tv.page.locator('[data-focus="season:1"]').focus();
-        await tv.down(13); await tv.jump(650); await tv.up(13);
-        await menu(tv).waitFor();
-        assert.deepEqual(tv.fake.requests.slice(before).filter(r => r.path === path).map(r => r.method), ["GET"]);
-        assert.deepEqual(await rowLabels(tv), ["Mark Season Watched"]);
-        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
-        await tv.remote(10009);
-        assert.equal(await tv.focused(), "season:1");
     } finally { await tv.page.context().close(); }
 });

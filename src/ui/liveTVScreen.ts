@@ -5,6 +5,7 @@ import { translate } from "../i18n/translate.ts";
 import { warningTriangleIcon } from "../player/playerIcons.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import type { RouteHandlers } from "./browseRoutes.ts";
+import { MENU_OPEN_CLASS, placePopover, popoverRowButton } from "./actionPopover.ts";
 import { actionButton } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
 import { emptyState } from "./libraryStates.ts";
@@ -50,7 +51,7 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
             return { channel: row.channel, cell: program && { start: program.startAt, end: program.endAt, program },
                 slot: program?.listing === "none" ? undefined : slot.now, next: slot.next, zone: () => schedule.timezone };
         };
-        return { ...item, quickAction: () => store.open({ kind: "menu", selection: selection() }) };
+        return { ...item, quickAction: () => { store.place.top = grid.scrollTop; store.open({ kind: "menu", selection: selection() }); } };
     };
     const items = rows.map(card);
     const cards = items.map(item => item.element);
@@ -225,6 +226,54 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
     const panel = store.panel!;
     const base = handlers.context.baseUrl;
     if (panel.kind === "search") return search(store, base, watch);
+    if (panel.kind === "menu") {
+        const { selection } = panel;
+        const { channel } = selection;
+        const close = () => store.close();
+        const scrim = el("div", "card-actions-scrim card-menu-scrim live-menu-scrim");
+        for (const type of ["click", "contextmenu"]) scrim.addEventListener(type, event => {
+            if (event.target !== scrim) return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+        });
+        const menu = el("div", "action-popover card-menu");
+        menu.setAttribute("role", "menu");
+        menu.setAttribute("aria-label", selection.slot?.program.title ?? channel.name);
+        const list = el("div", "action-popover-list");
+        const buttons: HTMLButtonElement[] = [];
+        if (selection.slot) {
+            buttons.push(popoverRowButton({
+                key: "details",
+                title: translate("tv.menu.details"),
+                icon: "info.circle",
+                role: "menuitem",
+                rowClass: "card-menu-row",
+                labelClass: "card-menu-label",
+                iconClass: "card-menu-icon",
+                onSelect: () => store.open({ kind: "details", selection }),
+            }));
+        }
+        buttons.push(popoverRowButton({
+            key: "favorite",
+            title: translate(channel.favorite ? "tv.menu.removeFavorite" : "tv.menu.addFavorite"),
+            icon: channel.favorite ? "star.slash" : "star",
+            role: "menuitem",
+            rowClass: "card-menu-row",
+            labelClass: "card-menu-label",
+            iconClass: "card-menu-icon",
+            onSelect: () => {
+                store.close();
+                void store.mark("favorites", channel.id, !channel.favorite);
+            },
+        }));
+        list.append(...buttons);
+        menu.append(list);
+        scrim.append(menu);
+        const items: FocusItem[] = buttons.map(element => ({ key: element.getAttribute("data-focus") ?? "", element }));
+        return { name: "live:menu", content: [scrim], zones: [{ id: "live-panel", layout: "column", items }],
+            focus: { zone: "live-panel", key: items[0]!.key }, back: close };
+    }
     const overlay = el("div", "live-cover " + panel.kind);
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
@@ -320,17 +369,14 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
             item.append(collection.hidden ? el("span", "", translate("tv.collections.hidden")) : menuIcon("checkmark"));
         }
         add("done", translate("common.done"), close);
-    } else if (panel.kind === "menu" || panel.kind === "details") {
+    } else if (panel.kind === "details") {
         const { selection } = panel;
         const { channel, cell } = selection;
         const airing = cell && cell.start <= store.now && store.now < cell.end;
-        if (panel.kind === "details") {
-            body.append(programPanel(store, selection, base, { detail: true, description: panel.description }));
-        }
-        if (airing && panel.kind === "details") add("watch", translate("tv.menu.watch"), () => {
+        body.append(programPanel(store, selection, base, { detail: true, description: panel.description }));
+        if (airing) add("watch", translate("tv.menu.watch"), () => {
             if (cell.start <= store.now && store.now < cell.end) watch(channel);
         }, false, "play");
-        if (panel.kind === "menu" && selection.slot) add("details", translate("tv.menu.details"), () => store.open({ kind: "details", selection }));
         add("favorite", translate(channel.favorite ? "tv.menu.removeFavorite" : "tv.menu.addFavorite"),
             () => void store.mark("favorites", channel.id, !channel.favorite), false, channel.favorite ? "star.fill" : "star");
         if (panel.library) {
@@ -390,11 +436,31 @@ function liveContent(store: LiveBrowse, handlers: RouteHandlers): View {
         bar.append(checking);
     }
     if (store.panel) {
+        const panel = store.panel;
         const cover = dialog(store, handlers, watch);
         const behind = el("div", "live-behind");
         behind.setAttribute("aria-hidden", "true");
         behind.inert = true;
         behind.append(bar, ...view.content);
+        if (panel.kind === "menu") {
+            return {
+                ...cover,
+                content: [behind, ...cover.content],
+                afterPlace: () => {
+                    cover.afterPlace?.();
+                    if (store.view === "onNow") {
+                        const grid = behind.querySelector<HTMLElement>(".live-tv-grid");
+                        if (grid !== null) grid.scrollTop = store.place.top ?? 0;
+                    }
+                    const key = panel.anchorKey ?? `channel:${panel.selection.channel.id}`;
+                    const anchor = Array.from(behind.querySelectorAll<HTMLElement>("[data-focus]")).find(node => node.getAttribute("data-focus") === key);
+                    anchor?.classList.add(MENU_OPEN_CLASS);
+                    const menu = cover.content[0]?.querySelector<HTMLElement>(".action-popover");
+                    const list = menu?.querySelector<HTMLElement>(".action-popover-list") ?? undefined;
+                    if (menu !== null && menu !== undefined) placePopover(menu, anchor, list, cover.zones[0]?.items.length);
+                },
+            };
+        }
         return { ...cover, content: [behind, ...cover.content] };
     }
     const active = controls[store.view === "guide" ? 0 : 1]!.element;

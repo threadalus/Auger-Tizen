@@ -14,7 +14,7 @@ import { heldSelect, isFreshSelect, listenSelectRelease, moveSelect } from "./se
 import { SkylineScroll } from "./skylineScroll.ts";
 import { performanceMode, reducedMotion } from "./performanceMode.ts";
 
-const SELECT_HOLD_MS = 650;
+const SELECT_HOLD_MS = 500;
 
 /** A press runs only on a control that was enabled when pressed and still is (aria-disabled controls stay focusable). */
 function enabled(element: HTMLElement): boolean {
@@ -827,7 +827,7 @@ export class FocusHost {
     };
 
     private armPress(press: NonNullable<FocusHost["press"]>): void {
-        // A fixed 650 ms separates deliberate holds from ordinary Select presses; tune on TV.
+        // TVCardMenu.holdDuration (0.5 s) separates deliberate holds from ordinary Select presses.
         press.timer = window.setTimeout(() => {
             press.timer = undefined;
             // A card disabled when its hold completes ends the press, so a later release cannot run it either.

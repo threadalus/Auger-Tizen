@@ -2006,6 +2006,7 @@ for (const [server, setup, expected] of [
 }
 
 journey("card quick-actions abandon a pending Home turn and refresh the committed page with nearby focus", async (tv, catalog) => {
+    catalog.cardUserState = true;
     const details = new FakeDetails();
     const route = catalog.route.bind(catalog);
     catalog.route = (method, path, profile, body) => /^\/(watched|favorites|watchlist|capabilities\/personal-lists|catalog\/items)/.test(path)
@@ -2275,33 +2276,25 @@ for (const id of ["movie:m0001", "episode:s1e12"]) for (const position of [420, 
             await card.waitFor();
         }
     }, catalog => {
+        catalog.cardUserState = true;
         if (position === undefined) catalog.progress.delete(id);
         else catalog.progress.set(id, position);
     });
 }
 
-for (const failed of [false, true]) journey(`Explore All returns to Continue Watching when the item read ${failed ? "fails" : "has no actions"}`, async (tv, catalog) => {
+journey("Explore All card with no user state does nothing silently on hold without fetching", async tv => {
     await tv.page.locator('[data-focus="expand:resume/opaque"]').click();
     const card = tv.page.locator('[data-view="homeSection:resume/opaque"] [data-focus="episode:s1e12"]');
     await card.focus();
-    const path = "/catalog/items/episode%3As1e12?image_size=large";
-    const detail = catalog.route("GET", path, "p-owner")?.body;
-    assert.ok(detail && typeof detail === "object");
-    tv.fake.script(path, failed ? problem(404, "not_found", "Unavailable") : { status: 200, body: { ...detail, user_state: undefined, user_data: undefined } });
     const before = tv.fake.requests.length;
     await tv.down(13);
-    await tv.jump(650);
+    await tv.jump(500);
     await tv.up(13);
-    await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path === path) && tv.pendingReplies === 0, "item answered");
-    const alert = tv.page.getByRole("alertdialog");
-    if (failed) {
-        await alert.waitFor();
-        assert.equal(await alert.locator("h2").innerText(), "Couldn't Update Item");
-        await tv.remote(10009);
-    }
-    await tv.eventually(() => card.evaluate(node => node === document.activeElement), "focus returns to the card");
-    assert.equal(await alert.count(), 0);
+    await tv.jump(200);
+    assert.deepEqual(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/")), []);
+    assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
     assert.equal(await tv.page.getByRole("menu").count(), 0);
+    assert.ok(await card.evaluate(node => node === document.activeElement), "focus stays on the card");
     assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
 });
 

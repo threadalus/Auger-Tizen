@@ -1,19 +1,20 @@
-// Apple's card long-press menu: the tvOS `.contextMenu` of MediaCard, EpisodeThumbCard, and TVEpisodeRail (silo-apple
-// d74a30aa0a09042160e0d942b9a6b680e304b690, Components/MediaCard.swift:122-151,570-620; EpisodeThumbCard.swift:366-416;
-// tvOS/Screens/Detail/TVEpisodeRail.swift:614-688). Rows follow MediaStateMenuItems order, while episode rails show Watch
-// state (detail.more.markEpisode*) then Favorites and Watchlist. Failures show home.updateFailed on Home and
-// MediaActionFeedback ("Couldn't Update Item" / "Your change wasn't saved. Please try again.") elsewhere.
+// Apple's card long-press menu: TVCardMenu + TVActionPopoverMenu
+// (silo-apple b4e4855e: tvOS/Components/TVActionMenu.swift, tvOS/Screens/Detail/TVActionPopoverMenu.swift,
+// Components/MediaCard.swift:122-151,570-620; EpisodeThumbCard.swift:366-416; tvOS/Screens/Detail/TVEpisodeRail.swift:614-688).
+// Rows follow MediaStateMenuItems order, while episode rails show Watch state (detail.more.markEpisode*) then Favorites
+// and Watchlist. Failures show home.updateFailed on Home and MediaActionFeedback ("Couldn't Update Item" / "Your change
+// wasn't saved. Please try again.") elsewhere.
 
-import { operations } from "../api/operations.ts";
 import { detailOperations, type HomeDismissal, type PersonalAction } from "../api/detailOperations.ts";
 import type { Card } from "../contracts/v2/catalog.ts";
 import type { NativeSession } from "../session/session.ts";
 import { markEnglishOnly } from "../i18n/direction.ts";
 import { translate } from "../i18n/translate.ts";
+import { MENU_OPEN_CLASS, placePopover, popoverIcon, popoverRowButton, type PopoverSymbol } from "./actionPopover.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { remoteKey } from "./keys.ts";
 import { el } from "./screen.ts";
-import { CardFlags, hasMenuFlags } from "./cardFlags.ts";
+import { CardFlags } from "./cardFlags.ts";
 import { NotInterestedStore } from "./notInterestedStore.ts";
 import { heldSelect, listenSelectRelease, moveSelect, releasedSelect, swallowSelect } from "./selectRelease.ts";
 
@@ -28,7 +29,7 @@ export interface CardMenuOptions {
     readonly dismissal?: HomeDismissal | undefined;
     /** Home injects its watched handler into every row and localizes its update failure alert (`home.updateFailed`). */
     readonly home?: boolean | undefined;
-    /** Non-Home SectionRow shelf (For You, Library Recommended): opens from row state without reading item, uses generic alert. */
+    /** Non-Home SectionRow shelf (For You, Library Recommended): opens from row state, uses generic alert. */
     readonly sectionRow?: boolean | undefined;
     /** Series/season TVEpisodeRail card: localized watched, favorite, and watchlist rows only (silo-apple#1253). */
     readonly episodeRail?: boolean | undefined;
@@ -39,7 +40,7 @@ export interface CardMenuOptions {
 }
 
 export interface CardActionsHost {
-    readonly episodeRead: (id: string) => boolean;
+    readonly episodeRead?: (id: string) => boolean;
     /** A change was applied; reread what shows it. `watched` is true for a landed watched change. */
     readonly applied: (id: string, watched: boolean) => void;
     /** The server accepted a new Not interested mark; drop the title from the rows that suggest it before the reread, as HomeViewModel.removeNotInterested does. */
@@ -56,54 +57,21 @@ export interface CardActionsHost {
     readonly canAlert?: () => boolean;
 }
 
-type Row = { readonly key: string; readonly label: string; readonly icon: keyof typeof ICONS; readonly destructive?: boolean; readonly run: () => void };
+type Row = { readonly key: string; readonly label: string; readonly icon: PopoverSymbol; readonly destructive?: boolean; readonly run: () => void };
 
-/** SF Symbols the menu draws, on a 24 point grid. */
-const ICONS = {
-    "checkmark.circle": '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7.8 12.3 2.9 2.9 5.6-6.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
-    "checkmark.circle.fill": '<circle cx="12" cy="12" r="9.5" fill="currentColor"/><path d="m7.8 12.3 2.9 2.9 5.6-6.1" fill="none" stroke="var(--icon-ink, #000)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-    "circle": '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
-    "heart": '<path d="M12 20.3S3.5 15.1 3.5 9.1A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.5c0 6-8.5 11.2-8.5 11.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
-    "heart.fill": '<path d="M12 20.3S3.5 15.1 3.5 9.1A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.5c0 6-8.5 11.2-8.5 11.2Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
-    "heart.slash": '<path d="M12 20.3S3.5 15.1 3.5 9.1A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.5c0 6-8.5 11.2-8.5 11.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3.5 3.5 17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-    "bookmark": '<path d="M6.5 3.5h11v17L12 16.6l-5.5 3.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
-    "bookmark.fill": '<path d="M6.5 3.5h11v17L12 16.6l-5.5 3.9Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
-    "bookmark.slash": '<path d="M6.5 3.5h11v17L12 16.6l-5.5 3.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3.5 3.5 17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-    "hand.thumbsup": '<path d="M3.5 10.5h4v9.5h-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 10.5 11 4.2c.5-.9 1.6-1.1 2.3-.5.5.4.7 1 .6 1.6l-.6 3.7h5c1.2 0 2.1 1.1 1.8 2.3l-1.3 6c-.2.9-1 1.6-2 1.6H7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>',
-    "hand.thumbsdown": '<g transform="rotate(180 12 12)"><path d="M3.5 10.5h4v9.5h-4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 10.5 11 4.2c.5-.9 1.6-1.1 2.3-.5.5.4.7 1 .6 1.6l-.6 3.7h5c1.2 0 2.1 1.1 1.8 2.3l-1.3 6c-.2.9-1 1.6-2 1.6H7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></g>',
-    "xmark.circle": '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8.6 8.6 6.8 6.8m0-6.8-6.8 6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-} as const;
-
-/**
- * Apple's context-menu preview, measured on the live tvOS Continue Watching capture (1920x1080, Spidey S01E25): the
- * 360 x 200 art at rest at (80, 673) is drawn at (86, 663), 396 x 220, while the menu is open. That is a 1.1 scale about
- * the art's centre, then a shift right of 24 px, a fifteenth of the art's width. browse.css draws the same transform.
- */
-export const MENU_LIFT_SCALE = 1.1;
-export const MENU_LIFT_SHIFT = 1 / 15;
-/** The class that lifts the anchor card's art while its menu is open. */
-export const MENU_LIFTED_CLASS = "card-menu-lifted";
-/** The platter's rim sits 27 px right of the lifted art (art right 482, platter 509 on the same capture). */
-const MENU_GAP = 27;
-/** The safe area the menu stays inside. */
-const MENU_MARGIN = 60;
-
-export function cardActionIcon(symbol: keyof typeof ICONS): HTMLElement {
-    const icon = el("span", "card-menu-icon");
-    icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[symbol]}</svg>`;
-    return icon;
+export function cardActionIcon(symbol: PopoverSymbol): HTMLElement {
+    return popoverIcon(symbol, "card-menu-icon");
 }
 
 export class CardActions {
     private panel: HTMLElement | undefined;
+    private list: HTMLElement | undefined;
     private rows: HTMLButtonElement[] = [];
     private listening = false;
-    /** The card drawn lifted while its menu is open, and its art's rest box measured before the lift. */
-    private lifted: { readonly card: HTMLElement; readonly rest: Box } | undefined;
+    /** The anchor card whose focus highlight stays visible while its popover owns focus (`isTVMenuOpen`). */
+    private anchor: HTMLElement | undefined;
     /** A failure that arrived while the alert could not show; it shows once the screen is free. */
     private deferredAlert: { readonly home: boolean } | undefined;
-    private reading: AbortController | undefined;
     /** The open menu, so a change landing behind it can redraw its rows. */
     private shown: { readonly card: MenuCard; readonly options: CardMenuOptions; readonly anchor: HTMLElement | undefined; readonly source: MenuCard } | undefined;
     readonly flags = new CardFlags();
@@ -131,7 +99,7 @@ export class CardActions {
         });
     }
 
-    get active(): boolean { return this.panel !== undefined || this.reading !== undefined; }
+    get active(): boolean { return this.panel !== undefined; }
     /** A change is still on its way; Details keeps its own personal writes locked meanwhile. */
     get pending(): boolean { return this.writes.size > 0; }
 
@@ -142,55 +110,17 @@ export class CardActions {
         const source = card;
         const mark = this.acceptedMark.get(source);
         if (mark !== undefined) card = { ...card, notInterested: mark };
-        const current = this.flags.known(card);
-        const episode = (options.episodeRail || options.seasonEpisode)
-            && (current.played !== undefined || current.favorite !== undefined || current.watchlist !== undefined);
-        if (hasMenuFlags(card) || options.home || options.sectionRow || (episode && hasMenuFlags(current))) {
-            this.show(current, options, anchor, source);
-            return;
-        }
-        if (episode && this.host.episodeRead(card.id)) {
-            this.show(current, options, anchor, source);
-            return;
-        }
-        const controller = new AbortController();
-        this.reading = controller;
-        let sink: HTMLElement | undefined;
-        if (episode) this.show(current, options, anchor, source);
-        else {
-            // A fresh Select during the read must not activate the card underneath.
-            this.capture();
-            sink = el("div", "card-actions-scrim card-menu-loading");
-            sink.tabIndex = -1;
-            sink.setAttribute("aria-busy", "true");
-            sink.setAttribute("aria-label", card.title);
-            this.panel = sink;
-            this.container.appendChild(sink);
-            sink.focus({ preventScroll: true });
-        }
-        const started = this.flags.stamp();
-        void this.session.call({ ...operations.getCatalogItem(card.id), profileScoped: true, signal: controller.signal }).catch(() => undefined).then(detail => {
-            if (this.reading !== controller) return;
-            this.reading = undefined;
-            const matched = detail?.id === card.id && detail.type === card.type;
-            if (matched) {
-                this.flags.read(detail, started);
-                if (detail.notInterested !== undefined) card = { ...card, notInterested: detail.notInterested };
-            }
-            if (this.shown) { this.refresh(); return; }
-            if (this.panel !== sink) return;
-            sink?.remove();
-            this.panel = undefined;
-            this.show(this.flags.known(card), options, anchor, source, !matched);
-        });
+        // TVActionMenu.swift:429: open synchronously from the flags already known; with none, holding does nothing.
+        this.show(this.flags.known(card), options, anchor, source);
     }
 
-    private show(card: MenuCard, options: CardMenuOptions, anchor: HTMLElement | undefined, source: MenuCard, failedRead = false): void {
+    private show(card: MenuCard, options: CardMenuOptions, anchor: HTMLElement | undefined, source: MenuCard): void {
         const rows = this.menuRows(card, options, source);
         if (rows.length === 0) {
-            this.dismiss();
-            if (failedRead) this.alert(false);
-            if (!this.active) this.host.closed();
+            if (this.listening) {
+                this.dismiss();
+                this.host.closed();
+            }
             return;
         }
         // While the menu is shown, a Not interested write for its card being answered, from here or from the page, draws it again.
@@ -203,34 +133,39 @@ export class CardActions {
             event.stopPropagation();
             this.close();
         });
-        const menu = el("div", "card-menu");
+        const menu = el("div", "action-popover card-menu");
         menu.setAttribute("role", "menu");
         menu.setAttribute("aria-label", card.title);
-        this.rows = rows.map(row => {
-            const button = el("button", row.destructive === true ? "card-menu-row card-menu-destructive" : "card-menu-row");
-            button.type = "button";
-            button.tabIndex = -1;
-            button.setAttribute("role", "menuitem");
-            button.setAttribute("data-focus", row.key);
-            if (busy) button.setAttribute("aria-disabled", "true");
-            button.append(menuLabel(row.label), cardActionIcon(row.icon));
-            button.addEventListener("click", () => {
-                if (button.getAttribute("aria-disabled") === "true") return;
+        const list = el("div", "action-popover-list");
+        this.rows = rows.map(row => popoverRowButton({
+            key: row.key,
+            title: row.label,
+            icon: row.icon,
+            destructive: row.destructive,
+            disabled: busy,
+            role: "menuitem",
+            rowClass: "card-menu-row",
+            labelClass: "card-menu-label",
+            iconClass: "card-menu-icon",
+            destructiveClass: "card-menu-destructive",
+            onSelect: () => {
                 this.close();
                 row.run();
-            });
-            return button;
-        });
-        menu.append(...this.rows);
+            },
+        }));
+        list.append(...this.rows);
+        menu.append(list);
         scrim.append(menu);
-        if (this.panel === undefined) this.capture();
+        if (!this.listening) this.capture();
         this.panel = scrim;
+        this.list = list;
         this.shown = { card, options, anchor, source };
         this.container.appendChild(scrim);
-        // A redraw keeps the rest box measured before the lift; the lifted art would measure moved.
-        const rest = this.lifted !== undefined && this.lifted.card === anchor ? this.lifted.rest : restArt(anchor);
-        place(menu, anchor, rest);
-        if (rest !== undefined && anchor !== undefined) { anchor.classList.add(MENU_LIFTED_CLASS); this.lifted = { card: anchor, rest }; }
+        if (anchor !== undefined && anchor.isConnected) {
+            anchor.classList.add(MENU_OPEN_CLASS);
+            this.anchor = anchor;
+        }
+        placePopover(menu, anchor, list, this.rows.length);
         this.rows[0]?.focus({ preventScroll: true });
     }
 
@@ -244,7 +179,9 @@ export class CardActions {
         const held = press !== undefined && press.element === document.activeElement ? press : undefined;
         this.panel?.remove();
         this.panel = undefined;
+        this.list = undefined;
         this.show(next, shown.options, shown.anchor, shown.source);
+        if (this.panel === undefined) return;
         const kept = this.rows.find(row => row.getAttribute("data-focus") === focused);
         kept?.focus({ preventScroll: true });
         // A held Select stays with its row through the redraw, unless the redrawn row is disabled.
@@ -371,6 +308,7 @@ export class CardActions {
         scrim.append(...nodes);
         this.capture();
         this.panel = scrim;
+        this.list = undefined;
         this.shown = undefined;
         this.rows = [ok];
         this.container.appendChild(scrim);
@@ -386,11 +324,10 @@ export class CardActions {
     private dismiss(): void {
         this.stopNotInterested?.();
         this.stopNotInterested = undefined;
-        this.lifted?.card.classList.remove(MENU_LIFTED_CLASS);
-        this.lifted = undefined;
-        this.reading?.abort();
-        this.reading = undefined;
+        this.anchor?.classList.remove(MENU_OPEN_CLASS);
+        this.anchor = undefined;
         this.rows = [];
+        this.list = undefined;
         this.shown = undefined;
         this.panel?.remove();
         this.panel = undefined;
@@ -448,65 +385,17 @@ export class CardActions {
         if (key === "up" || key === "down" || event.key === "Tab") {
             const index = this.rows.findIndex(row => row === document.activeElement);
             const step = key === "up" || event.shiftKey ? -1 : 1;
-            this.rows[Math.max(0, Math.min(this.rows.length - 1, index + step))]?.focus({ preventScroll: true });
+            const next = this.rows[Math.max(0, Math.min(this.rows.length - 1, index + step))];
+            if (next !== undefined) {
+                next.focus({ preventScroll: true });
+                if (this.list !== undefined && this.list.classList.contains("action-popover-scroll")) {
+                    const top = next.offsetTop;
+                    const bottom = top + next.offsetHeight;
+                    if (top < this.list.scrollTop) this.list.scrollTop = top;
+                    else if (bottom > this.list.scrollTop + this.list.clientHeight) this.list.scrollTop = bottom - this.list.clientHeight;
+                }
+            }
         }
         // Enter waits for its release (onRelease); the long press that opened the menu never names a row.
     };
-}
-
-/**
- * A row's label. tvOS balances a two-line label ("Remove from / Continue Watching"); Chromium 108 has no
- * `text-wrap: balance`, so the last two words stay together, which gives the same break for Apple's labels.
- */
-function menuLabel(text: string): HTMLElement {
-    const label = el("span", "card-menu-label");
-    const words = text.split(" ");
-    if (words.length < 3) { label.textContent = text; return label; }
-    label.append(`${words.slice(0, -2).join(" ")} `, el("span", "card-menu-keep", words.slice(-2).join(" ")));
-    return label;
-}
-
-/** The tvOS menu opens beside the focused card, inside the safe area. */
-export interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
-
-/** Where the art is drawn while lifted, from its rest box. */
-export function liftedArt(art: Box): Box {
-    const width = art.width * MENU_LIFT_SCALE, height = art.height * MENU_LIFT_SCALE;
-    return { left: art.left + (art.width - width) / 2 + art.width * MENU_LIFT_SHIFT, top: art.top + (art.height - height) / 2, width, height };
-}
-
-/**
- * The platter's top-left: beside the lifted art (or the card, when it has none), centred on the card's button raised
- * by the lift, as Apple's platter centre is the button centre less the art's 10 px rise. Kept inside the safe area.
- */
-export function menuPosition(card: Box, art: Box | undefined, menu: { readonly width: number; readonly height: number }, viewport: { readonly width: number; readonly height: number }): { left: number; top: number } {
-    const lifted = art === undefined ? card : liftedArt(art);
-    const rise = art === undefined ? 0 : art.top - lifted.top;
-    const right = lifted.left + lifted.width + MENU_GAP;
-    const left = right + menu.width <= viewport.width - MENU_MARGIN ? right : Math.max(MENU_MARGIN, lifted.left - MENU_GAP - menu.width);
-    const centre = card.top + card.height / 2 - rise;
-    const top = Math.max(MENU_MARGIN, Math.min(viewport.height - MENU_MARGIN - menu.height, centre - menu.height / 2));
-    return { left: Math.round(left), top: Math.round(top) };
-}
-
-/** The anchor card's art at rest: its layout size about its drawn centre, which the focus scale does not move. */
-function restArt(anchor: HTMLElement | undefined): Box | undefined {
-    const art = anchor?.querySelector(".browse-art");
-    if (!(art instanceof HTMLElement) || art.offsetWidth === 0) return undefined;
-    const drawn = art.getBoundingClientRect();
-    return { left: drawn.left + drawn.width / 2 - art.offsetWidth / 2, top: drawn.top + drawn.height / 2 - art.offsetHeight / 2, width: art.offsetWidth, height: art.offsetHeight };
-}
-
-function place(menu: HTMLElement, anchor: HTMLElement | undefined, rest: Box | undefined): void {
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const size = { width: menu.offsetWidth, height: menu.offsetHeight };
-    const rect = anchor?.getBoundingClientRect();
-    if (rect === undefined || rect.width === 0) {
-        menu.style.left = `${Math.round((viewport.width - size.width) / 2)}px`;
-        menu.style.top = `${Math.round((viewport.height - size.height) / 2)}px`;
-        return;
-    }
-    const position = menuPosition({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }, rest, size, viewport);
-    menu.style.left = `${position.left}px`;
-    menu.style.top = `${position.top}px`;
 }

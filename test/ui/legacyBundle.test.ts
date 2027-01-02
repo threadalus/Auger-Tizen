@@ -1389,7 +1389,7 @@ test("an older TV draws the focus ring on the same cards as Tizen 8.0", async ()
         const rings = async (bundle: string): Promise<Record<string, string>> => {
             const css = readFileSync(new URL(`js/${bundle}.css`, PACKAGE), "utf8").replace("@supports not (scrollbar-gutter: stable)", "@supports (scrollbar-gutter: stable)");
             const card = (id: string, rest = ""): string => `<button id="${id}" class="browse-card ${rest}><div class="browse-art"></div></button>`;
-            await page.setContent(`<style>${css}\n* { transition: none !important }</style><div class="browse">${card("poster", '"')}${card("current", '" aria-current="true"')}${card("lifted", 'card-menu-lifted" aria-current="true"')}<button id="collection" class="discovery-collection"></button></div>`);
+            await page.setContent(`<style>${css}\n* { transition: none !important }</style><div class="browse">${card("poster", '"')}${card("current", '" aria-current="true"')}${card("menuOpen", 'card-menu-open"')}<button id="collection" class="discovery-collection"></button></div>`);
             return page.evaluate(older => Object.fromEntries([...document.querySelectorAll("button")].flatMap(button => {
                 const ring = (): string => {
                     const node = button.querySelector(".browse-art") ?? button, outline = getComputedStyle(node), inside = getComputedStyle(node, "::after");
@@ -1402,7 +1402,7 @@ test("an older TV draws the focus ring on the same cards as Tizen 8.0", async ()
             })), bundle !== "main");
         };
         const RING = "4px rgba(255, 255, 255, 0.7)", modern = await rings("main");
-        assert.deepEqual(modern, { poster: "", "poster focused": RING, current: RING, "current focused": RING, lifted: "", "lifted focused": "", collection: "", "collection focused": RING });
+        assert.deepEqual(modern, { poster: "", "poster focused": RING, current: RING, "current focused": RING, menuOpen: RING, "menuOpen focused": RING, collection: "", "collection focused": RING });
         assert.deepEqual(await rings("main-legacy"), Object.fromEntries(Object.entries(modern).map(([card, ring]) => [card, ring && `inside ${ring}`])));
     } finally { await page.close(); }
 });
