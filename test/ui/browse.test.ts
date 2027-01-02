@@ -2982,12 +2982,20 @@ for (const aggregate of ["series", "season"]) {
             await related.focus();
             await press(tv, "Enter");
             await detailsMore(tv);
-            await tv.page.getByRole("button", { name: played ? aggregate === "series" ? "Mark Series Watched" : "Mark Season Watched" : aggregate === "series" ? "Mark Series Unwatched" : "Mark Season Unwatched", exact: true }).click();
+            if (aggregate === "series" && await tv.page.locator('[data-focus="watched-submenu"]').count() > 0) {
+                await tv.page.locator('[data-focus="watched-submenu"]').click();
+            }
+            await tv.page.locator('[data-focus="watched"]').click();
             await tv.eventually(async () => catalog.mutations.length === 1, "aggregate write sent");
             await quiet(tv);
             await detailsMore(tv);
-            await tv.page.getByRole("button", { name: played ? aggregate === "series" ? "Mark Series Unwatched" : "Mark Season Unwatched" : aggregate === "series" ? "Mark Series Watched" : "Mark Season Watched", exact: true }).waitFor();
+            const enteredSubmenu = aggregate === "series" && await tv.page.locator('[data-focus="watched-submenu"]').count() > 0;
+            if (enteredSubmenu) {
+                await tv.page.locator('[data-focus="watched-submenu"]').click();
+            }
+            await tv.page.locator('[data-focus="watched"] .action-popover-title', { hasText: played ? aggregate === "series" ? "Mark Series Unwatched" : "Mark Season Unwatched" : aggregate === "series" ? "Mark Series Watched" : "Mark Season Watched" }).waitFor();
             assert.equal(catalog.watchedEpisodes.has(episodeId), played);
+            if (enteredSubmenu) await tv.remote(BACK);
             await tv.remote(BACK);
             await tv.remote(BACK);
             await showing(tv, `item:${episodeId}`);
@@ -3066,13 +3074,14 @@ browseTest("S-D2 a series read sent before Mark Series Watched still brings the 
     await tv.eventually(async () => tv.fake.heldReplies === 2, "older series read held");
     assert.equal(await tv.page.locator('[data-focus="season:1"]').count(), 0, "the cached series has no season list yet");
     await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).click();
+    await tv.page.locator('[data-focus="watched"]').click();
     await quiet(tv);
     older.release();
     await quiet(tv);
     await tv.page.locator('[data-focus="season:1"]').waitFor();
     await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Unwatched", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"] .action-popover-title', { hasText: "Mark Series Unwatched" }).waitFor();
 }, { catalog: new FakeDetails() });
 
 browseTest("S-D2 a series read sent before Mark Series Watched cannot undo the refreshed state", async (tv, catalog) => {
@@ -3093,13 +3102,15 @@ browseTest("S-D2 a series read sent before Mark Series Watched cannot undo the r
     await showing(tv, "item:series:s1");
     await tv.eventually(async () => tv.fake.heldReplies === 1, "older series read held");
     await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).click();
+    if (await tv.page.locator('[data-focus="watched-submenu"]').count() > 0) await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"]').click();
     await tv.eventually(async () => catalog.mutations.length === 1, "aggregate write sent");
     await quiet(tv);
     older.release();
     await quiet(tv);
     await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Unwatched", exact: true }).waitFor();
+    if (await tv.page.locator('[data-focus="watched-submenu"]').count() > 0) await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"] .action-popover-title', { hasText: "Mark Series Unwatched" }).waitFor();
     assert.equal(catalog.mutations.length, 1);
 }, { catalog: new FakeDetails() });
 
@@ -3141,10 +3152,13 @@ browseTest("S-D2 series aggregate invalidates a cached season before returning",
     await press(tv, "Enter");
     await showing(tv, "item:series:s1");
     await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Unwatched", exact: true }).click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"]').click();
         await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"] .action-popover-title', { hasText: "Mark Series Watched" }).waitFor();
     const beforeReturn = browseReads(tv, "/catalog/series/series%3As1/seasons/1/episodes").length;
+    await tv.remote(BACK);
     await tv.remote(BACK);
     await tv.remote(BACK);
     await showing(tv, "season:series:s1:1");
@@ -3155,7 +3169,8 @@ browseTest("S-D2 series aggregate invalidates a cached season before returning",
     await showing(tv, "item:series:s1");
     const answer = tv.fake.hold("/watched/series%3As1", true);
     await detailsMore(tv);
-    await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"]').click();
         await detailsMore(tv);
     await tv.eventually(async () => catalog.mutations.length === 2, "committed aggregate before cancellation");
     const beforeCancellation = browseReads(tv, "/catalog/series/series%3As1/seasons/1/episodes").length;

@@ -272,9 +272,59 @@ export function decodePersonalCollection(value: unknown, id: string): PersonalCo
     };
 }
 
+export interface AddToCollectionSummary {
+    readonly id: string;
+    readonly name: string;
+    readonly itemCount: number | undefined;
+    readonly collectionType: string | undefined;
+    readonly creatorProfileId: string | undefined;
+    readonly containsItem: boolean | undefined;
+}
+
+/**
+ * `listCollections` for Add to Collection (`APIv2Client+Collections.swift:20-26`):
+ * rejects paginated responses (`page.has_more === true`) because an incomplete list cannot represent membership.
+ */
+export function decodeAddToCollections(value: unknown): AddToCollectionSummary[] {
+    const path = "personal_collections";
+    const obj = object(value, path);
+    if (obj.page !== undefined) {
+        const page = object(obj.page, `${path}.page`);
+        if (optionalBoolean(page, "has_more", `${path}.page`) === true) {
+            throw new WireError(`${path}.page.has_more`, "false (complete collection list)");
+        }
+    }
+    return array(obj, "items", path).map((v, i) => {
+        const p = `${path}.items[${i}]`;
+        const entry = object(v, p);
+        return {
+            id: string(entry, "id", p),
+            name: string(entry, "name", p),
+            itemCount: entry.item_count === undefined ? undefined : count(entry, "item_count", p),
+            collectionType: optionalString(entry, "collection_type", p),
+            creatorProfileId: optionalString(entry, "creator_profile_id", p) ?? optionalString(entry, "profile_id", p),
+            containsItem: optionalBoolean(entry, "contains_item", p),
+        };
+    });
+}
+
+export interface CollectionCapabilities {
+    readonly loginSharing: boolean;
+    readonly containsItem: boolean;
+}
+
+export function decodeCollectionCapabilities(value: unknown): CollectionCapabilities {
+    const path = "collection_capabilities";
+    const obj = object(value, path);
+    const available = obj.state === "available" && obj.allowed === true;
+    return {
+        loginSharing: available && obj.login_sharing === true,
+        containsItem: available && obj.contains_item === true,
+    };
+}
+
 export function decodeCollectionSharing(value: unknown): boolean {
-    const obj = object(value, "collection_capabilities");
-    return obj.state === "available" && obj.allowed === true && obj.login_sharing === true;
+    return decodeCollectionCapabilities(value).loginSharing;
 }
 
 export function decodeNotInterestedCapability(value: unknown): boolean {

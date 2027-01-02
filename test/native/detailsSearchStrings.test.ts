@@ -12,16 +12,16 @@ import { resolveMessage, type Catalogs } from "../../src/i18n/translate.ts";
 /** The tvOS keys the Details and Search screens use, grouped by the file that reads them. */
 const SCREEN_KEYS: Readonly<Record<string, readonly string[]>> = {
     "src/ui/browseDetails.ts": [
-        "catalog.seasons", "common.back", "common.play", "detail.audio", "detail.auto", "detail.autoValue", "detail.cast", "detail.details",
-        "detail.director", "detail.directedBy", "detail.episode", "detail.episodeEyebrow", "detail.episodes.loading", "detail.mono", "detail.more", "detail.more.addFavorite", "detail.more.findTrailers",
-        "detail.more.markSeasonUnwatched", "detail.more.markSeasonWatched", "detail.more.markSeriesUnwatched", "detail.more.markSeriesWatched", "detail.more.markUnwatched", "detail.more.markWatched",
-        "detail.more.removeFavorite", "detail.more.shuffleSeason", "detail.more.shuffleSeries", "detail.more.showSeriesInfo", "detail.more.translate", "detail.none", "detail.off", "detail.offDetail", "detail.playEpisode",
+        "catalog.seasons", "collections.addTo.emptyTv", "collections.addTo.loading", "collections.addTo.title", "collections.itemCount", "common.back", "common.play", "detail.audio", "detail.auto", "detail.autoValue", "detail.cast", "detail.details",
+        "detail.director", "detail.directedBy", "detail.edition", "detail.editionSpoken", "detail.editionStandard", "detail.editionVersionCount", "detail.episode", "detail.episodeEyebrow", "detail.episodes.loading", "detail.mono", "detail.more", "detail.more.addFavorite", "detail.more.findTrailers",
+        "detail.more.markEpisodeUnwatched", "detail.more.markEpisodeWatched", "detail.more.markNamedSeasonUnwatched", "detail.more.markNamedSeasonWatched", "detail.more.markSeasonUnwatched", "detail.more.markSeasonWatched", "detail.more.markSeriesUnwatched", "detail.more.markSeriesWatched", "detail.more.markUnwatched", "detail.more.markWatched",
+        "detail.more.removeFavorite", "detail.more.shuffleSeason", "detail.more.shuffleSeries", "detail.more.translate", "detail.none", "detail.off", "detail.offDetail", "detail.playEpisode",
         "detail.readout.audio", "detail.readout.subtitles", "detail.readout.version", "detail.recommendedSeries", "detail.relatedMovies", "detail.resume", "detail.resumeAt", "detail.resumeEpisode",
         "detail.specials", "detail.starring", "detail.startOver", "detail.stereo", "detail.subtitles", "detail.track", "detail.trackAvailableInPlayer", "detail.trackDefault",
         "detail.trackExternal", "detail.trackForced", "detail.trackPreferred", "detail.trackSdh", "detail.trailers", "detail.unknown", "detail.version", "detail.watchedError.ok", "detail.watchlistAdd",
         "detail.watchlistRemove", "detail.writer", "detail.writtenBy", "subtitle.trackUnsupportedFormat",
     ],
-    "src/ui/detailsActions.ts": ["detail.autoAudio", "detail.autoSubtitles", "detail.autoVersion", "detail.startOver", "detail.subtitles", "detail.watchlist"],
+    "src/ui/detailsActions.ts": ["detail.autoAudio", "detail.autoSubtitles", "detail.autoVersion", "detail.edition", "detail.startOver", "detail.subtitles", "detail.watchlist"],
     "src/ui/detailsLoading.ts": ["detail.loadingDetails", "detail.loadingDetailsFor", "detail.readout.audio", "detail.readout.subtitles", "detail.readout.version"],
     "src/ui/detailsState.ts": ["detail.watchedError.body", "detail.watchedError.title", "shuffle.failed", "shuffle.failedTitle", "shuffle.nothingToPlay", "shuffle.notFound"],
     "src/ui/trailerFetch.ts": ["detail.trailerFetch.cooldown", "detail.trailerFetch.disabled", "detail.trailerFetch.failed", "detail.trailerFetch.finding", "detail.trailerFetch.notFound", "detail.trailerFetch.nothingNew", "detail.trailerFetch.rateLimited", "detail.trailerFetch.unplayable"],

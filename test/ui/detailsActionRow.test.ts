@@ -161,25 +161,27 @@ test("a movie with no playable file keeps Play and the selectors in place, disab
     await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => route.fulfill({ json: { ...body, versions: [] } }));
 }));
 
-// TVPlaybackSelectorRow.isVersionDisabled (TVPlaybackSelectorRow.swift:64-67, silo-apple main 71a3beb9) is
-// DetailPlaybackFormatting.shouldEnableVersionSelector (DetailPlaybackFormatting.swift:99-104): more than one version to choose.
-// A disabled Version is in disabledActions (:76), so focus passes over it.
-test("a movie with one version draws Versions disabled and Right from Play skips to Audio, as Apple TV does", () => openMovie(catalog => { catalog.progress.delete("movie:m0001"); }, async tv => {
+// TVPlaybackSelectorRow.isVersionDisabled (TVPlaybackSelectorRow.swift:75-78, silo-apple b4e4855e):
+// enabled whenever at least one version exists so viewers can open Version to inspect its details (B15).
+test("a movie with one version keeps Version enabled and inspectable, matching Apple TV (B15)", () => openMovie(catalog => { catalog.progress.delete("movie:m0001"); }, async tv => {
     await tv.eventually(async () => await tv.page.locator('[data-focus="audio"]').getAttribute("aria-disabled") === "false", "playback detail arrived");
     const controls = await row(tv);
     assert.deepEqual(controls.filter(control => ["play", "version", "audio"].includes(control.key)).map(({ key, disabled }) => ({ key, disabled })), [
         { key: "play", disabled: false },
-        { key: "version", disabled: true },
+        { key: "version", disabled: false },
         { key: "audio", disabled: false },
     ]);
     assert.equal(await tv.focused(), "play");
     await tv.remote(RIGHT);
-    assert.equal(await tv.focused(), "audio", "Right passes over the disabled Versions");
+    assert.equal(await tv.focused(), "version", "Right reaches Version even with a single version");
+    await tv.page.keyboard.press("Enter");
+    const dialog = tv.page.getByRole("dialog", { name: "Version", exact: true });
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.locator('[data-focus]').evaluateAll(nodes => nodes.map(n => n.getAttribute("data-focus"))), ["version:auto", "version:42"]);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "version");
     await tv.remote(LEFT);
     assert.equal(await tv.focused(), "play");
-    await tv.page.locator('[data-focus="version"]').focus();
-    await tv.page.keyboard.press("Enter");
-    assert.equal(await tv.page.getByRole("dialog").count(), 0, "a disabled Versions opens no picker");
 }, async tv => {
     const catalog = tv.fake.catalog;
     assert.ok(catalog instanceof FakeDetails);

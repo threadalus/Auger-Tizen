@@ -11,6 +11,7 @@ const ICONS: Readonly<Record<string, string>> = {
     play: "M8 4 21 12 8 20Z",
     resume: "M8 4 21 12 8 20Z",
     "next-episode": "M8 4 21 12 8 20Z",
+    edition: "M4 8H20V20H4ZM7 5H17M9 2H15",
     version: "M7 2H17M5 5H19M4 8H20V22H4Z",
     audio: "M3 9H7L13 4V20L7 15H3ZM17 8Q23 12 17 16",
     subtitles: "M5 4H19Q22 4 22 7V15Q22 18 19 18H10L5 22V18Q2 18 2 15V7Q2 4 5 4ZM6 9H11M6 13H10M14 9H18M13 13H18",
@@ -33,8 +34,9 @@ export function detailAction(item: FocusItem): FocusItem {
     if (path === undefined) return item;
     const button = item.element;
     const accessibleLabel = startOver ? translate("detail.startOver") : button.textContent ?? "";
-    // TVPlaybackSelectorRow (silo-apple b4e4855e, :96-175) titles these detail.version, detail.audio, detail.subtitles.
-    const label = item.key === "version" ? translate("detail.version")
+    // TVPlaybackSelectorRow (silo-apple b4e4855e, :96-175) titles these detail.edition, detail.version, detail.audio, detail.subtitles.
+    const label = item.key === "edition" ? translate("detail.edition")
+        : item.key === "version" ? translate("detail.version")
         : item.key === "audio" ? translate("detail.audio")
         : item.key === "subtitles" ? translate("detail.subtitles")
         : item.key === "watchlist" ? translate("detail.watchlist")
@@ -50,6 +52,7 @@ export function detailAction(item: FocusItem): FocusItem {
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("viewBox", "0 0 24 24");
     icon.setAttribute("aria-hidden", "true");
+    if (item.key === "edition") icon.dataset.symbol = "rectangle.stack";
     if (item.key === "subtitles") icon.dataset.symbol = "captions.bubble";
     if (startOver) icon.dataset.symbol = "backward.end.fill";
     icon.setAttribute("fill", "none");
@@ -115,6 +118,7 @@ function moreItemSymbol(key: string, state: DetailsState): PopoverSymbol | undef
     if (key === "shuffle-series" || key === "shuffle-season") return "shuffle";
     if (key === "find-trailers") return "film.stack";
     if (key === "translate-description") return "translate";
+    if (key === "not-interested") return state.notInterested === true ? "hand.thumbsup" : "hand.thumbsdown";
     return undefined;
 }
 
@@ -161,7 +165,7 @@ function extractTitleText(element: HTMLElement): string {
 
 export function detailPanel(
     view: View,
-    state: DetailsState | { panel: "more" | "audio" | "subtitles" | "version"; closePanel(): void },
+    state: DetailsState | { panel: "more" | "edition" | "audio" | "subtitles" | "version"; closePanel(): void },
     title: string,
     items: FocusItem[],
     notes: HTMLElement[] = [],
@@ -169,7 +173,7 @@ export function detailPanel(
 ): View {
     const underlying = view.content.filter(node => !notes.includes(node));
     const name = state.panel ?? "more";
-    const popover = ["audio", "subtitles", "version", "more"].includes(name);
+    const popover = ["edition", "audio", "subtitles", "version", "more"].includes(name);
     const panel = el("div", popover ? "skyline-selector details-audio-picker details-track-popover action-popover" : "skyline-selector details-audio-picker");
     if (popover && name === "more") panel.classList.add("details-more-popover");
     panel.setAttribute("role", "dialog");
@@ -220,17 +224,19 @@ export function detailPanel(
         });
         // TVActionPopoverMenu.onMoveCommand (TVActionPopoverMenu.swift:115-128):
         // Left pops a submenu (ignored at root); Right enters a submenu row (ignored otherwise).
+        // Capture-phase key listeners can flush a pending Details paint before bubble phase, replacing
+        // the focused row node; match by live activeElement key as well as element identity.
         panel.addEventListener("keydown", event => {
             const key = remoteKey(event);
             if (key === "left") {
                 event.preventDefault();
-                event.stopPropagation();
                 panelOptions.onSubmenuExit?.();
             } else if (key === "right") {
                 event.preventDefault();
-                event.stopPropagation();
-                const current = items.find(item => item.element === document.activeElement);
-                if (current !== undefined && current.element.dataset.submenu === "true" && current.element.getAttribute("aria-disabled") !== "true") {
+                const active = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+                const activeKey = active?.dataset.focus;
+                const current = active === undefined ? undefined : items.find(item => item.element === active || (activeKey !== undefined && item.key === activeKey));
+                if (current !== undefined && active?.dataset.submenu === "true" && active.getAttribute("aria-disabled") !== "true") {
                     panelOptions.onSubmenuEnter?.(current.key);
                 }
             }

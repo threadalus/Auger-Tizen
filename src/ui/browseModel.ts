@@ -222,13 +222,13 @@ export interface PlayChoices {
  * version the profile may play. A selection that is no longer listed plays nothing. Resume is offered
  * only when the saved position belongs to the chosen file's cut. Undefined when nothing can be played here.
  */
-export function playChoices(detail: ItemDetail, selectedFileId?: string, preferredQuality?: string): PlayChoices | undefined {
+export function playChoices(detail: ItemDetail, selectedFileId?: string, preferredQuality?: string, selectedEditionId?: string): PlayChoices | undefined {
     if (detail.type !== "movie" && detail.type !== "episode") {
         return undefined;
     }
     const lastFileId = detail.watch?.lastFileId;
     const file = selectedFileId === undefined
-        ? displayVersion(detail.versions, undefined, lastFileId, preferredQuality, { lastEditionKey: detail.watch?.lastEditionKey, variants: detail.playbackVariants })
+        ? displayVersion(detail.versions, undefined, lastFileId, preferredQuality, { editionId: selectedEditionId, lastEditionKey: detail.watch?.lastEditionKey, variants: detail.playbackVariants })
         : detail.versions.find((version) => version.fileId === selectedFileId);
     if (file === undefined) {
         return undefined;

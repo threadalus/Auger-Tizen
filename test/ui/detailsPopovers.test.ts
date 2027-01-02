@@ -378,6 +378,7 @@ detailTest("A season watched failure that lands after switching seasons still sh
     details.mutationFailure = problem(422, "validation_failed", "Unavailable action");
     const write = tv.fake.hold(`/watched/${encodeURIComponent(first)}`, true);
     await tv.page.locator('[data-focus="more"]').click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
     await tv.page.locator('[data-focus="season-watched"]').click();
     await tv.page.locator('[data-focus="season:2"]').click();
     write.release();
@@ -412,7 +413,7 @@ for (const [status, message] of [[409, "Nothing here can be played."], [404, "Th
         await tv.eventually(async () => (await tv.focused())?.startsWith("episode:") === true, "episode focused");
         await tv.page.locator('[data-focus="more"]').click();
         const keys = await panel.locator("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
-        assert.deepEqual(keys.slice(0, 2), ["shuffle-season", "shuffle-series"]);
+        assert.deepEqual(keys.slice(0, 4), ["episode-watched", "watched-submenu", "shuffle-season", "shuffle-series"]);
         assert.equal(await panel.locator('[data-focus="shuffle-season"]').textContent(), "Shuffle Season 1");
         assert.equal(await panel.locator('[data-focus="shuffle-season"] svg').getAttribute("data-symbol"), "shuffle");
         await panel.locator('[data-focus="shuffle-season"]').click();
@@ -449,7 +450,8 @@ test("Watch Party ends More only while the off-by-default switch is on, and open
                 return await panel.locator('[data-focus="watch-party"]').count() === 1;
             }, "Watch Party offered");
             const keys = await panel.locator("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
-            assert.equal(keys.at(-1), "watch-party");
+            assert.equal(keys.indexOf("add-to-collection-submenu") + 1, keys.indexOf("watch-party"), "Watch Party sits in its own section after Add to Collection (TVMovieDetailView.swift:254-261)");
+            assert.ok(keys.indexOf("watch-party") < keys.indexOf("find-trailers"), "Watch Party precedes utility items");
             assert.equal(await panel.locator('[data-focus="watch-party"]').textContent(), "Watch Party");
             assert.equal(await panel.locator('[data-focus="watch-party"] svg').getAttribute("data-symbol"), "person.3");
             // Starting from a title holds on its artwork with a focused spinner instead of flashing the entry page (#783).

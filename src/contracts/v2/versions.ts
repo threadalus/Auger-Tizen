@@ -12,6 +12,8 @@ export interface RankedVersion {
     readonly resolution?: string | undefined;
     /** The cut (`edition_key`); absent names the unnamed one. */
     readonly editionKey?: string | undefined;
+    /** Display name of the cut (`edition_raw`). */
+    readonly editionRaw?: string | undefined;
     /** Which part of a multi-part presentation this file is; absent for a single file. */
     readonly presentationPartIndex?: number | undefined;
 }
@@ -19,14 +21,25 @@ export interface RankedVersion {
 /** One `playback_variants` entry: its cut and the files of its parts, in part order. */
 export interface PlaybackVariant {
     readonly editionKey?: string | undefined;
+    readonly editionRaw?: string | undefined;
     readonly fileIds: readonly string[];
     readonly multipart?: boolean;
 }
 
-/** Where Details last played this title (`user_data`) and the server's order of cuts. */
+/** Where Details last played this title (`user_data`), any explicit Edition pick, and the server's order of cuts. */
 export interface EditionContext {
+    readonly editionId?: string | undefined;
     readonly lastEditionKey?: string | undefined;
     readonly variants?: readonly PlaybackVariant[] | undefined;
+}
+
+/** The label of a version with no named edition (PlaybackEditions.standardLabel); translate where shown. */
+export const STANDARD_EDITION_LABEL = "Standard";
+
+export interface Edition<T extends RankedVersion> {
+    readonly id: string;
+    readonly label: string;
+    readonly versions: readonly T[];
 }
 
 export interface VersionFormat {
@@ -110,20 +123,25 @@ function editionId(key: string | undefined): string {
     return (key ?? "").trim().toLowerCase();
 }
 
+function editionLabelOf(raw: string | undefined): string {
+    const trimmed = raw?.trim();
+    return trimmed ? trimmed : STANDARD_EDITION_LABEL;
+}
+
 /**
  * The title's cuts in the server's order (silo-apple `PlaybackEditions.editions`): `playback_variants`
  * order when the server sends it, else first appearance in `versions`. A variant's files are only those
  * `versions` lists. Within a cut the files keep their `versions` order.
  */
-export function editions<T extends RankedVersion>(versions: readonly T[], variants?: readonly PlaybackVariant[]): { readonly id: string; readonly versions: readonly T[] }[] {
+export function editions<T extends RankedVersion>(versions: readonly T[], variants?: readonly PlaybackVariant[]): Edition<T>[] {
     const byId = new Map<string, { readonly version: T; readonly index: number }>();
     versions.forEach((version, index) => { if (!byId.has(version.fileId)) byId.set(version.fileId, { version, index }); });
-    const groups = new Map<string, { readonly files: T[]; readonly seen: Set<string> }>();
+    const groups = new Map<string, { label: string; readonly files: T[]; readonly seen: Set<string> }>();
     const placed = new Set<string>();
     const explicitCuts = new Set<string>();
-    const add = (id: string, version: T): void => {
+    const add = (id: string, version: T, label: string): void => {
         let group = groups.get(id);
-        if (group === undefined) { group = { files: [], seen: new Set() }; groups.set(id, group); }
+        if (group === undefined) { group = { label, files: [], seen: new Set() }; groups.set(id, group); }
         if (!group.seen.has(version.fileId)) { group.seen.add(version.fileId); group.files.push(version); }
         placed.add(version.fileId);
     };
@@ -135,26 +153,45 @@ export function editions<T extends RankedVersion>(versions: readonly T[], varian
     }
     for (const variant of variants ?? []) {
         const id = editionId(variant.editionKey);
+        const label = variant.editionRaw?.trim()
+            ? variant.editionRaw.trim()
+            : editionLabelOf(byEdition.get(id)?.[0]?.editionRaw);
         if (variant.fileIds.length > 0) {
             explicitCuts.add(id);
             for (const fileId of variant.fileIds) {
                 const entry = byId.get(fileId);
-                if (entry !== undefined) add(id, entry.version);
+                if (entry !== undefined) add(id, entry.version, label);
             }
         } else if (!explicitCuts.has(id)) {
             for (const version of byEdition.get(id) ?? []) {
-                if (!placed.has(version.fileId)) add(id, version);
+                if (!placed.has(version.fileId)) add(id, version, label);
             }
         }
     }
     for (const version of versions) {
         const id = editionId(version.editionKey);
-        if (!placed.has(version.fileId) && !explicitCuts.has(id)) add(id, version);
+        if (!placed.has(version.fileId) && !explicitCuts.has(id)) add(id, version, editionLabelOf(version.editionRaw));
     }
     return [...groups].map(([id, group]) => ({
         id,
+        label: group.label,
         versions: group.files.slice().sort((a, b) => (byId.get(a.fileId)?.index ?? 0) - (byId.get(b.fileId)?.index ?? 0)),
     }));
+}
+
+/** DetailPlaybackFormatting.currentEdition (silo-apple b4e4855e). */
+export function currentEdition<T extends RankedVersion>(versions: readonly T[], currentVersion: T | undefined, variants?: readonly PlaybackVariant[]): Edition<T> | undefined {
+    const cuts = editions(versions, variants);
+    if (currentVersion !== undefined) {
+        const matched = cuts.find(cut => cut.versions.some(version => version.fileId === currentVersion.fileId));
+        if (matched !== undefined) return matched;
+    }
+    return cuts[0];
+}
+
+/** DetailPlaybackFormatting.versionSelectorVersions (silo-apple b4e4855e): the current edition's files, else every file. */
+export function versionSelectorVersions<T extends RankedVersion>(versions: readonly T[], currentVersion: T | undefined, variants?: readonly PlaybackVariant[]): readonly T[] {
+    return currentEdition(versions, currentVersion, variants)?.versions ?? versions;
 }
 
 /**
@@ -174,15 +211,21 @@ function autoFile<T extends RankedVersion>(files: readonly T[], cap: number | un
 }
 
 /**
- * The selected file, else the last-played file, else Auto within the cut last played (`lastEditionKey`)
- * or, with none, the server's recommended cut (`playback_variants[0]`, else the first in `versions`).
+ * The selected file, else Auto within an explicit edition pick (`editionId`), else the last-played file,
+ * else Auto within the cut last played (`lastEditionKey`) or, with none, the server's recommended cut
+ * (`playback_variants[0]`, else the first in `versions`).
  */
 export function displayVersion<T extends RankedVersion>(versions: readonly T[], selectedFileId: string | undefined, lastFileId: string | undefined, preferredQuality: string | undefined, context: EditionContext = {}): T | undefined {
     const selected = selectedFileId === undefined ? undefined : versions.find(version => version.fileId === selectedFileId);
     if (selected !== undefined) return selected;
+    const cuts = editions(versions, context.variants);
+    const chosenCut = context.editionId === undefined ? undefined : cuts.find(cut => cut.id === editionId(context.editionId));
+    if (chosenCut !== undefined) {
+        const cap = resolutionRank(startCap(preferredQuality));
+        return autoFile(chosenCut.versions, cap > 0 ? cap : undefined);
+    }
     const last = lastFileId === undefined ? undefined : versions.find(version => version.fileId === lastFileId);
     if (last !== undefined) return last;
-    const cuts = editions(versions, context.variants);
     const lastCut = context.lastEditionKey === undefined ? undefined : cuts.find(cut => cut.id === editionId(context.lastEditionKey));
     const current = lastCut ?? cuts[0];
     const cap = resolutionRank(startCap(preferredQuality));

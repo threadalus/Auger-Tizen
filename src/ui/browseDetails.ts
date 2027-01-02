@@ -4,7 +4,7 @@ import type { Episode, ItemDetail, Season } from "../contracts/v2/catalog.ts";
 import type { Credit, Person } from "../contracts/v2/details.ts";
 import type { Card } from "../contracts/v2/catalog.ts";
 import type { Destination } from "./browseModel.ts";
-import type { DetailsState } from "./detailsState.ts";
+import type { DetailsAlert, DetailsState } from "./detailsState.ts";
 import type { DescriptionTranslationStatus } from "./descriptionTranslation.ts";
 import { descriptionFor, selectedMinutes, titleDescription, translationStatus } from "./descriptionReader.ts";
 import { isolated } from "../i18n/direction.ts";
@@ -30,6 +30,7 @@ import { upcomingCountdown, type GapCard } from "./episodeGaps.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import { durationText } from "../i18n/duration.ts";
 import { integerText } from "../i18n/numbers.ts";
+import { groupedCount } from "../i18n/format.ts";
 import { textLanguage, translate } from "../i18n/translate.ts";
 import { heroBackdrop, type Tints } from "./heroBackdrop.ts";
 import { detailDate, episodeAirDate, episodeRuntime } from "./episodeCaption.ts";
@@ -40,6 +41,8 @@ import { defaultArtwork } from "./defaultArtwork.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { choiceFromDetail } from "./watchPartyChoice.ts";
 import { catchMeUpView } from "./catchMeUpView.ts";
+import { currentEdition, editions, STANDARD_EDITION_LABEL, versionSelectorVersions } from "../contracts/v2/versions.ts";
+import type { AddToCollectionModel } from "./addToCollection.ts";
 
 export const detailPalette = new Map<string, Tints>();
 /** TVDecodedLogoTitle's easeInOut(duration: 0.2). */
@@ -503,6 +506,7 @@ function trailerStatus(state: DetailsState | undefined): HTMLElement | undefined
 }
 
 export function itemView(detail: ItemDetail, seasons: readonly Season[], context: ViewContext, play: (request: PlayRequest) => void, back: () => void, state?: DetailsState, boxSet?: BoxSetRowState, collections?: ItemCollectionsRowState): View {
+    if (state !== undefined) state.onCollectionChanged = collections === undefined ? undefined : () => collections.refresh();
     detail = state === undefined ? detail : { ...detail, versions: state.detail.versions };
     const parts = detail.type === "series" ? heroParts(state) : undefined;
     const description = descriptionFor(detail, context, state, parts?.selected);
@@ -625,6 +629,11 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels, detail.posterUrl);
     const seasonItems = series?.zones[0]?.items ?? (detail.type === "series" ? seasons.map((season) => seasonItem(detail.id, detail.title, season, context)) : []);
     const file = playbackDetail.versions.find(file => file.fileId === playbackChoices?.fromStart.fileId);
+    const titleEditions = editions(playbackDetail.versions, playbackDetail.playbackVariants);
+    const showsEditions = titleEditions.length > 1;
+    const activeEdition = currentEdition(playbackDetail.versions, file, playbackDetail.playbackVariants);
+    const scopedVersions = versionSelectorVersions(playbackDetail.versions, file, playbackDetail.playbackVariants);
+    const editionLabel = (label: string): string => label === STANDARD_EDITION_LABEL ? translate("detail.editionStandard") : label;
     const autoLabel = translate("detail.auto");
     const compactVersion = file?.compactLabel ?? autoLabel;
     const versionValue = tracks?.selectedFileId === undefined && compactVersion !== autoLabel ? translate("detail.autoValue", { value: compactVersion }) : compactVersion;
@@ -663,11 +672,19 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     // TVPlaybackActionSelectors stay mounted and disable until a version is known.
     if (state !== undefined) {
         const ordinal = audio.findIndex((_track, index) => selectedAudio === `file:${file?.fileId}:audio:${index}`);
+        if (showsEditions) {
+            const activeEditionName = editionLabel(activeEdition?.label ?? STANDARD_EDITION_LABEL);
+            const edition = actionButton("edition", translate("detail.editionSpoken", { value: activeEditionName }), () => state.showPanel("edition"));
+            edition.element.setAttribute("aria-disabled", String(playbackChoices === undefined));
+            edition.element.setAttribute("aria-haspopup", "dialog");
+            edition.element.setAttribute("aria-expanded", String(state.panel === "edition"));
+            actions.push(edition);
+        }
         const version = actionButton("version", `${translate("detail.version")}: ${versionValue}`, () => state.showPanel("version"));
-        // TVPlaybackSelectorRow.isVersionDisabled: Versions opens only with more than one version to choose. Tizen shows no Edition
-        // selector, so every version is in the choice (Apple's DetailPlaybackFormatting.versionSelectorVersions without editions).
-        version.element.setAttribute("aria-disabled", String(playbackChoices === undefined || playbackDetail.versions.length < 2));
+        // TVPlaybackSelectorRow.isVersionDisabled (silo-apple b4e4855e:78): enabled whenever at least one version exists.
+        version.element.setAttribute("aria-disabled", String(playbackChoices === undefined || scopedVersions.length === 0));
         version.element.setAttribute("aria-haspopup", "dialog");
+        version.element.setAttribute("aria-expanded", String(state.panel === "version"));
         actions.push(version);
         const trigger = actionButton("audio", `${translate("detail.audio")}: ${ordinal === -1 ? autoLabel : audioLabel(ordinal)}`, () => state.showPanel("audio"));
         trigger.element.setAttribute("aria-disabled", String(playbackChoices === undefined || audio.length === 0));
@@ -849,7 +866,9 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         zones.push(...relatedBlock.zones);
         if (relatedBlock.prepare !== undefined) prepareSteps.push(relatedBlock.prepare);
     }
-    const factsBlock = useRetained(cache, "facts", JSON.stringify([language, catalogLanguage]), [detail.extra?.crew, detail.extra?.facts], () => {
+    const seriesOverview = detail.type === "series" ? detail.overview?.trim() || undefined : undefined;
+    const seriesOverviewStatus = detail.type === "series" ? description.page.status : undefined;
+    const factsBlock = useRetained(cache, "facts", JSON.stringify([language, catalogLanguage, detail.type]), [detail.extra?.crew, detail.extra?.facts, seriesOverview, seriesOverviewStatus?.kind], () => {
         const facts: { label: string; value: string }[] = [];
         const crew = detail.extra?.crew ?? [];
         const directors = creditLine(crew, ["director"]);
@@ -857,13 +876,26 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         const writers = creditLine(crew, ["writer", "screenplay", "story"]);
         if (writers !== undefined) facts.push({ label: writerFactLabel(crew), value: writers });
         facts.push(...(detail.extra?.facts ?? []).map(fact => ({ label: translate(fact.label), value: "date" in fact ? detailDate(fact.date) : fact.value })));
-        // TVDetailFactsSection: the "Details" header always shows; only the facts grid hides when empty.
+        // TVDetailFactsSection (silo-apple b4e4855e:12-88): Series keeps its permanent overview + translation status above the facts.
         const factsPanel = el("div", "details-facts");
         factsPanel.setAttribute("aria-label", translate("detail.details"));
         factsPanel.appendChild(el("h2", "browse-section-title", translate("detail.details")));
         const outZones: Zone[] = [];
-        if (facts.length > 0) {
+        if (seriesOverview !== undefined || facts.length > 0) {
             const table = el("dl", "details-facts-table");
+            if (seriesOverview !== undefined) {
+                const overviewBox = el("div", facts.length > 0 ? "details-facts-overview" : "details-facts-overview details-facts-overview-only");
+                const text = el("p", "details-facts-overview-text", seriesOverview);
+                if (seriesOverviewStatus?.kind === "translating") text.classList.add("is-translating");
+                overviewBox.append(text);
+                if (seriesOverviewStatus !== undefined) overviewBox.append(translationStatus(seriesOverviewStatus));
+                table.append(overviewBox);
+                if (facts.length > 0) {
+                    const divider = el("div", "details-facts-divider");
+                    divider.setAttribute("aria-hidden", "true");
+                    table.append(divider);
+                }
+            }
             for (const fact of facts) { const row = el("div", "details-fact-row"); row.append(el("dt", "", fact.label.toLocaleUpperCase(language)), el("dd", "", fact.value)); table.append(row); }
             table.tabIndex = -1; table.dataset.focus = "fact:0"; factsPanel.append(table);
             outZones.push({ id: "facts", layout: "column", items: [{ key: "fact:0", element: table }] });
@@ -933,8 +965,18 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         });
         return detailPanel(view, state, translate("detail.audio"), options);
     }
+    if (state?.panel === "edition") {
+        const options = titleEditions.map(edition => {
+            const item = actionButton(`edition:${edition.id}`, editionLabel(edition.label), () => { tracks?.selectEdition(edition.id); state.closePanel(); });
+            item.element.append(el("small", "details-option-subtext", translate("detail.editionVersionCount", { count: edition.versions.length })));
+            item.element.setAttribute("role", "radio");
+            item.element.setAttribute("aria-checked", String(activeEdition?.id === edition.id));
+            return item;
+        });
+        return detailPanel(view, state, translate("detail.edition"), options);
+    }
     if (state?.panel === "version") {
-        const options = [undefined, ...playbackDetail.versions].map(version => {
+        const options = [undefined, ...scopedVersions].map(version => {
             const item = actionButton(`version:${version?.fileId ?? "auto"}`, version?.label || autoLabel, () => { tracks?.select(version?.fileId); state.closePanel(); });
             if (version?.detailLabel) item.element.append(el("small", "details-option-subtext", version.detailLabel));
             item.element.setAttribute("role", "radio");
@@ -971,9 +1013,9 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     }
     if (state?.panel === "more") {
         const menuNotes = [...personal?.notes ?? []];
-        const items = personal?.items.filter(item => item.key !== "watchlist") ?? [];
-        items.sort((a, b) => Number(b.key === "favorites") - Number(a.key === "favorites"));
-        for (const item of items) {
+        const rawPersonal = personal?.items.filter(item => item.key !== "watchlist") ?? [];
+        const personalByKey = new Map<string, FocusItem>();
+        for (const item of rawPersonal) {
             const value = state.values.get(item.key as "favorites" | "watched");
             const change = state.changes.get(item.key as "favorites" | "watched");
             if (value !== undefined && !change?.pending) {
@@ -983,73 +1025,265 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
                     : value ? translate("detail.more.markUnwatched") : translate("detail.more.markWatched");
             }
             item.element.addEventListener("click", () => { if (!state.busy && (item.key !== "favorites" || value !== undefined)) state.closePanel(); }, { capture: true });
+            personalByKey.set(item.key, item);
         }
-        const seasonState = state.series?.seasonNumber === undefined ? undefined : state.seasonStates.get(state.series.seasonNumber);
-        if (seasonState !== undefined) {
+        const addToCollectionRow = (): FocusItem => {
+            const model = state.addToCollection;
+            const item = actionButton("add-to-collection-submenu", translate("collections.addTo.title"), () => state.openMoreSubmenu("add-to-collection"));
+            item.element.dataset.icon = "folder.badge.plus";
+            item.element.dataset.submenu = "true";
+            if (model !== undefined && model.hasLoaded && model.errorMessage === undefined && model.entries.length === 0) {
+                item.element.append(el("small", "details-option-subtext", translate("collections.addTo.emptyTv")));
+            }
+            return item;
+        };
+        if (state.moreSubmenu === "add-to-collection") {
+            const rows = addToCollectionSubmenuRows(state.addToCollection, state);
+            return detailPanel(view, state, translate("collections.addTo.title"), rows, [], {
+                submenuTitle: translate("collections.addTo.title"),
+                onSubmenuExit: () => state.closeMoreSubmenu(),
+            });
+        }
+
+        const totalEpisodeCount = (state.series?.seasons ?? seasons).reduce((count, season) => count + season.episodeCount, 0);
+        const episodeCountDetail = (count: number): string | undefined => count > 0 ? translate("detail.episodeCount", { count, count_text: integerText(count) }) : undefined;
+        const selectedSeason = detail.type === "series" && state.series !== undefined && !state.series.selectsUnavailableSeason
+            ? state.series.seasons.find(season => season.seasonNumber === state.series?.seasonNumber)
+            : undefined;
+        const selectedSeasonName = selectedSeason === undefined ? undefined
+            : selectedSeason.isSpecials === true || selectedSeason.seasonNumber === 0 ? selectedSeason.title || translate("detail.specials") : seasonName(selectedSeason.seasonNumber);
+        const seasonState = selectedSeason === undefined ? undefined : state.seasonStates.get(selectedSeason.seasonNumber);
+
+        const buildSeriesWatchedItem = (): FocusItem | undefined => {
+            const item = personalByKey.get("watched");
+            if (item === undefined) return undefined;
+            const detailText = episodeCountDetail(totalEpisodeCount);
+            if (detailText !== undefined) item.element.append(el("small", "details-option-subtext", detailText));
+            return item;
+        };
+        const buildSeasonWatchedItem = (): FocusItem | undefined => {
+            if (selectedSeason === undefined || selectedSeasonName === undefined || seasonState === undefined) return undefined;
             const value = seasonState.values.get("watched");
             const change = seasonState.changes.get("watched");
-            if (value !== undefined) {
-                const item = actionButton("season-watched", change?.pending ? "Updating season…" : value ? translate("detail.more.markSeasonUnwatched") : translate("detail.more.markSeasonWatched"), () => {
+            if (value === undefined) return undefined;
+            const label = change?.pending ? "Updating season…" : translate(value ? "detail.more.markNamedSeasonUnwatched" : "detail.more.markNamedSeasonWatched", { season: selectedSeasonName });
+            const item = actionButton("season-watched", label, () => {
+                if (state.busy || selectedSeason.episodeCount <= 0) return;
+                state.closePanel();
+                seasonState.change("watched", change?.failed ? change.target : !value, change?.failed);
+            });
+            const detailText = episodeCountDetail(selectedSeason.episodeCount);
+            if (detailText !== undefined) item.element.append(el("small", "details-option-subtext", detailText));
+            item.element.setAttribute("aria-disabled", String(state.busy || selectedSeason.episodeCount <= 0));
+            return item;
+        };
+
+        if (state.moreSubmenu === "watched" && detail.type === "series") {
+            const subRows = [buildSeasonWatchedItem(), buildSeriesWatchedItem()].filter((row): row is FocusItem => row !== undefined);
+            return detailPanel(view, state, translate("detail.watched"), subRows, [], {
+                submenuTitle: translate("detail.watched"),
+                onSubmenuExit: () => state.closeMoreSubmenu(),
+            });
+        }
+
+        const items: FocusItem[] = [];
+        const retryPersonal = personalByKey.get("retry-personal");
+        const favoritesItem = personalByKey.get("favorites");
+        const watchedItem = personalByKey.get("watched");
+        const catchMeUp = state.catchMeUp;
+        const notInterested = state.notInterested;
+        const partyTitle = detail.type === "series" ? state.nextEpisode : detail.type === "movie" || detail.type === "episode" ? state.detail : undefined;
+
+        if (detail.type === "series") {
+            // TVSeriesDetailView.moreMenu (silo-apple b4e4855e:1244-1360)
+            // Section 1: Watch state (1-click current episode + Watched submenu for season/series).
+            const menuEpisode = state.series?.focusedGap || state.series?.selectsUnavailableSeason
+                ? undefined
+                : state.series?.railEpisodes?.find(episode => episode.id === state.playbackTargetId);
+            if (menuEpisode !== undefined) {
+                const epWatched = menuEpisode.played === true;
+                const epItem = actionButton("episode-watched", translate(epWatched ? "detail.more.markEpisodeUnwatched" : "detail.more.markEpisodeWatched"), () => {
                     if (state.busy) return;
                     state.closePanel();
-                    seasonState.change("watched", change?.failed ? change.target : !value, change?.failed);
+                    state.toggleEpisodeWatched(menuEpisode.id, !epWatched);
                 });
-                item.element.setAttribute("aria-disabled", String(state.busy));
-                items.push(item);
+                const code = episodeText(menuEpisode.seasonNumber, menuEpisode.episodeNumber, "dotted", { end: menuEpisode.episodeNumberEnd, labels: detail.episodeLabels, airDate: menuEpisode.airDate });
+                const trimmedTitle = menuEpisode.title.trim();
+                epItem.element.append(el("small", "details-option-subtext", trimmedTitle ? translate("detail.episodeCard.title", { code, title: trimmedTitle }) : code));
+                epItem.element.dataset.icon = epWatched ? "checkmark.circle.fill" : "checkmark.circle";
+                epItem.element.setAttribute("aria-disabled", String(state.busy));
+                items.push(epItem);
+            }
+            if (selectedSeason !== undefined && selectedSeasonName !== undefined && seasonState !== undefined && seasonState.values.has("watched")) {
+                const sub = actionButton("watched-submenu", translate("detail.watched"), () => state.openMoreSubmenu("watched"));
+                sub.element.append(el("small", "details-option-subtext", `${selectedSeasonName} · ${translate("detail.audiobook.series")}`));
+                sub.element.dataset.icon = "checklist";
+                sub.element.dataset.submenu = "true";
+                sub.element.setAttribute("aria-disabled", String(state.busy));
+                items.push(sub);
+            } else {
+                const seriesRow = buildSeriesWatchedItem();
+                if (seriesRow !== undefined) items.push(seriesRow);
+            }
+
+            // Section 2: Playback modes (Catch Me Up [Ryan-approved], Shuffle season, Shuffle series, Watch Party).
+            let startedPlayback = false;
+            const markPlayback = (row: FocusItem): void => {
+                if (!startedPlayback && items.length > 0) row.element.dataset.startsSection = "true";
+                startedPlayback = true;
+                items.push(row);
+            };
+            if (catchMeUp?.offered === true) {
+                const row = actionButton("catch-me-up", translate("watchCompanion.catchMeUp.action"), () => { state.closePanel(); catchMeUp.open(); });
+                if (catchMeUp.menuCode !== undefined) row.element.append(el("small", "details-option-subtext", catchMeUp.menuCode));
+                markPlayback(row);
+            }
+            const shuffleSeason = seasonToShuffle(state);
+            if (shuffleSeason !== undefined) {
+                const name = shuffleSeason.isSpecials === true || shuffleSeason.seasonNumber === 0 ? shuffleSeason.title || translate("detail.specials") : seasonName(shuffleSeason.seasonNumber);
+                const shuffle = actionButton("shuffle-season", translate("detail.more.shuffleSeason", { season: name }), () => state.startShuffle(play, shuffleSeason));
+                shuffle.element.setAttribute("aria-disabled", String(state.shuffleStarting));
+                markPlayback(shuffle);
+            }
+            if (state.shuffleSupported && totalEpisodeCount >= 2) {
+                const shuffle = actionButton("shuffle-series", translate("detail.more.shuffleSeries"), () => state.startShuffle(play));
+                shuffle.element.setAttribute("aria-disabled", String(state.shuffleStarting));
+                markPlayback(shuffle);
+            }
+            if (context.watchParty?.offered() === true && partyTitle !== undefined && menuEpisode !== undefined) {
+                const wp = actionButton("watch-party", context.watchParty.label(), () => { state.closePanel(); context.watchParty?.open(choiceFromDetail(partyTitle)); });
+                const code = episodeText(menuEpisode.seasonNumber, menuEpisode.episodeNumber, "dotted", { end: menuEpisode.episodeNumberEnd, labels: detail.episodeLabels, airDate: menuEpisode.airDate });
+                wp.element.append(el("small", "details-option-subtext", code));
+                markPlayback(wp);
+            }
+
+            // Section 3: Personal & utility (Favorites, Add to Collection, Find Trailers [Ryan-approved], Translate, Not interested).
+            let startedPersonal = false;
+            const markPersonal = (row: FocusItem): void => {
+                if (!startedPersonal && items.length > 0) row.element.dataset.startsSection = "true";
+                startedPersonal = true;
+                items.push(row);
+            };
+            if (favoritesItem !== undefined) markPersonal(favoritesItem);
+            if (retryPersonal !== undefined) markPersonal(retryPersonal);
+            markPersonal(addToCollectionRow());
+            markPersonal(actionButton("find-trailers", translate("detail.more.findTrailers"), () => { state.trailers.start(state.detail); state.closePanel(); }));
+            if (state.descriptions?.offers() === true && !state.series?.focusedGap) {
+                markPersonal(actionButton("translate-description", translate("detail.more.translate"), () => { state.descriptions?.translate(); state.closePanel(); }));
+            }
+            if (notInterested !== undefined) {
+                const row = actionButton("not-interested", translate(notInterested ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), () => { state.closePanel(); state.toggleNotInterested(); });
+                row.element.setAttribute("aria-disabled", String(state.notInterestedPending));
+                markPersonal(row);
+            }
+        } else {
+            // TVMovieDetailView.moreMenu (silo-apple b4e4855e:234-285) + episode/season pages.
+            if (watchedItem !== undefined) items.push(watchedItem);
+            if (favoritesItem !== undefined) items.push(favoritesItem);
+            if (retryPersonal !== undefined) items.push(retryPersonal);
+            if (detail.type === "movie") items.push(addToCollectionRow());
+            if (catchMeUp?.offered === true) {
+                items.push(actionButton("catch-me-up", translate("watchCompanion.catchMeUp.action"), () => { state.closePanel(); catchMeUp.open(); }));
+            }
+            if (context.watchParty?.offered() === true && partyTitle !== undefined) {
+                const wp = actionButton("watch-party", context.watchParty.label(), () => { state.closePanel(); context.watchParty?.open(choiceFromDetail(partyTitle)); });
+                if (items.length > 0) wp.element.dataset.startsSection = "true";
+                items.push(wp);
+            }
+            let startedUtility = false;
+            const markUtility = (row: FocusItem): void => {
+                if (!startedUtility && items.length > 0) row.element.dataset.startsSection = "true";
+                startedUtility = true;
+                items.push(row);
+            };
+            if (detail.type === "movie") {
+                markUtility(actionButton("find-trailers", translate("detail.more.findTrailers"), () => { state.trailers.start(state.detail); state.closePanel(); }));
+            }
+            if (state.descriptions?.offers() === true) {
+                markUtility(actionButton("translate-description", translate("detail.more.translate"), () => { state.descriptions?.translate(); state.closePanel(); }));
+            }
+            if (notInterested !== undefined) {
+                const row = actionButton("not-interested", translate(notInterested ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), () => { state.closePanel(); state.toggleNotInterested(); });
+                row.element.setAttribute("aria-disabled", String(state.notInterestedPending));
+                markUtility(row);
             }
         }
-        if (detail.type === "series" && (state.focusedEpisodeId !== undefined || state.series?.focusedGap)) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
-        // TVSeriesDetailView.moreMenu: shuffle leads, the season on screen before the series. Each keeps its label and is only
-        // disabled while a shuffle starts.
-        if (detail.type === "series" && state.shuffleSupported && seasons.reduce((count, season) => count + season.episodeCount, 0) >= 2) {
-            const shuffle = actionButton("shuffle-series", translate("detail.more.shuffleSeries"), () => state.startShuffle(play));
-            shuffle.element.setAttribute("aria-disabled", String(state.shuffleStarting));
-            items.unshift(shuffle);
-        }
-        const shuffleSeason = detail.type === "series" ? seasonToShuffle(state) : undefined;
-        if (shuffleSeason !== undefined) {
-            const name = shuffleSeason.isSpecials === true || shuffleSeason.seasonNumber === 0 ? shuffleSeason.title || translate("detail.specials") : seasonName(shuffleSeason.seasonNumber);
-            const shuffle = actionButton("shuffle-season", translate("detail.more.shuffleSeason", { season: name }), () => state.startShuffle(play, shuffleSeason));
-            shuffle.element.setAttribute("aria-disabled", String(state.shuffleStarting));
-            items.unshift(shuffle);
-        }
-        // TVMovieDetailView / TVSeriesDetailView.moreMenu: after the watched and favorite rows of a movie, and before a series' shuffles.
-        const catchMeUp = state.catchMeUp;
-        if (catchMeUp?.offered === true) {
-            const item = actionButton("catch-me-up", translate("watchCompanion.catchMeUp.action"), () => { state.closePanel(); catchMeUp.open(); });
-            const code = catchMeUp.menuCode;
-            if (detail.type === "series" && code !== undefined) item.element.append(el("small", "details-option-subtext", code));
-            if (detail.type === "series") items.unshift(item);
-            else items.push(item);
-        }
-        if (detail.type === "movie" || detail.type === "series") items.push(actionButton("find-trailers", translate("detail.more.findTrailers"), () => { state.trailers.start(state.detail); state.closePanel(); }));
-        if (state.descriptions?.offers() === true) items.push(actionButton("translate-description", translate("detail.more.translate"), () => { state.descriptions?.translate(); state.closePanel(); }));
-        // TVMovieDetailView / TVSeriesDetailView: after the translation row, before Watch Party.
-        const notInterested = state.notInterested;
-        if (notInterested !== undefined) {
-            const item = actionButton("not-interested", translate(notInterested ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), () => { state.closePanel(); state.toggleNotInterested(); });
-            item.element.setAttribute("aria-disabled", String(state.notInterestedPending));
-            items.push(item);
-        }
-        // WatchPartyEntry.isAvailable: last, and only while the experimental switch is on and the server can host a party.
-        // A series offers the episode its hero shows.
-        const partyTitle = detail.type === "series" ? state.nextEpisode : detail.type === "movie" || detail.type === "episode" ? state.detail : undefined;
-        if (context.watchParty?.offered() === true && partyTitle !== undefined) {
-            items.push(actionButton("watch-party", context.watchParty.label(), () => { state.closePanel(); context.watchParty?.open(choiceFromDetail(partyTitle)); }));
-        }
-        return detailPanel(view, state, translate("detail.more"), items.length ? items : [actionButton("close-more", translate("rowPage.close"), () => state.closePanel())], menuNotes);
+        return detailPanel(view, state, translate("detail.more"), items.length ? items : [actionButton("close-more", translate("rowPage.close"), () => state.closePanel())], menuNotes, {
+            focusKey: state.moreFocusKey,
+            onSubmenuEnter: key => {
+                if (key === "watched-submenu") state.openMoreSubmenu("watched");
+                else if (key === "add-to-collection-submenu") state.openMoreSubmenu("add-to-collection");
+            },
+        });
     }
     return view;
+}
+
+/** TVAddToCollectionMenu.rows (silo-apple b4e4855e:58-117). */
+function addToCollectionSubmenuRows(model: AddToCollectionModel | undefined, state: DetailsState): FocusItem[] {
+    const disabledRow = (key: string, label: string): FocusItem => {
+        const item = actionButton(key, label, () => undefined);
+        item.element.setAttribute("aria-disabled", "true");
+        return item;
+    };
+    const retryRow = (): FocusItem => {
+        const item = actionButton("col:retry", translate("common.retry"), () => {
+            state.closePanel();
+            if (model !== undefined) void model.load();
+        });
+        item.element.dataset.icon = "arrow.clockwise";
+        return item;
+    };
+    if (model === undefined || (model.isLoading && !model.hasLoaded)) {
+        return [disabledRow("col:loading", translate("collections.addTo.loading"))];
+    }
+    if (!model.hasLoaded) {
+        const message = model.loadErrorMessage ?? model.errorMessage;
+        return [...(message !== undefined ? [disabledRow("col:error", message)] : []), retryRow()];
+    }
+    if (model.entries.length === 0) {
+        const close = actionButton("col:close", translate("common.back"), () => state.closeMoreSubmenu());
+        close.element.dataset.icon = "chevron.left";
+        return [disabledRow("col:empty", translate("collections.addTo.emptyTv")), close];
+    }
+    const rows = model.entries.map(entry => {
+        const unconfirmed = model.unconfirmedIds.has(entry.id);
+        const busy = model.busyIds.has(entry.id);
+        const item = actionButton(`col:${entry.id}`, entry.name, () => {
+            if (busy || unconfirmed) return;
+            state.closePanel();
+            void model.toggle(entry.id);
+        });
+        if (entry.itemCount !== undefined) {
+            item.element.append(el("small", "details-option-subtext", translate("collections.itemCount", { count: entry.itemCount, count_text: groupedCount(entry.itemCount) })));
+        }
+        item.element.dataset.icon = unconfirmed ? "exclamationmark.triangle" : entry.containsItem === undefined ? "folder.badge.plus" : "folder";
+        item.element.setAttribute("aria-checked", String(!unconfirmed && entry.containsItem === true));
+        if (busy || unconfirmed) item.element.setAttribute("aria-disabled", "true");
+        return item;
+    });
+    if (model.unconfirmedIds.size > 0 && !model.isLoading) rows.unshift(retryRow());
+    return rows;
 }
 
 /** A failure Details shows as Apple's system alert: centred over the page, one OK, and Back dismisses it. */
 export function withDetailsAlert(view: View, state: DetailsState | undefined): View {
     // Any season's owner can fail, including one the viewer moved away from while its write was in flight.
     const seasonOwner = state?.alert === undefined ? [...state?.seasonStates.values() ?? []].find(owner => owner.alert !== undefined) : undefined;
-    const alert = state?.alert ?? seasonOwner?.alert;
+    const collectionError: DetailsAlert | undefined = state?.addToCollection?.hasMutationError === true && state.addToCollection.errorMessage !== undefined
+        ? { id: "details-collection-error", title: translate("home.updateFailed.title"), message: state.addToCollection.errorMessage }
+        : undefined;
+    const alert = state?.alert ?? seasonOwner?.alert ?? collectionError;
     if (state === undefined || alert === undefined) return view;
-    const dismiss = (): void => { seasonOwner?.dismissAlert(); state.dismissAlert(); };
-    const ok = actionButton("alert-ok", translate("detail.watchedError.ok"), dismiss);
+    const dismiss = (): void => {
+        if (collectionError !== undefined && state.alert === undefined && seasonOwner?.alert === undefined) {
+            state.addToCollection?.clearError();
+            return;
+        }
+        seasonOwner?.dismissAlert();
+        state.dismissAlert();
+    };
+    const ok = actionButton("alert-ok", collectionError !== undefined && state.alert === undefined && seasonOwner?.alert === undefined ? translate("home.updateFailed.ok") : translate("detail.watchedError.ok"), dismiss);
     // PersonalStateNoticeAlert: a held change adds the destructive Discard Held Change before OK.
     const discard = alert.held === undefined ? undefined : actionButton("alert-discard", "Discard Held Change", () => state.discardHeld());
     const buttons = discard === undefined ? [ok] : [discard, ok];

@@ -9,7 +9,7 @@
 .requests-title-primary, .requests-title-secondary, .requests-synopsis, .watch-party-overview, .watch-party-choice-overview, .watch-party-hero-title,
 .watch-party-seat-name, .watch-party-candidate-title, .watch-party-candidate-line, .watch-party-choice-title, .watch-party-episodes-title, .watch-party-episode-title,
 .skyline-menu-label, .skyline-profile-title, .settings-profile-name, .not-interested-title, .collection-group-title, .collection-detail-title,
-.audiobook-title, .audiobook-series, .audiobook-credits, .audiobook-state-line, .audiobook-about, .audiobook-passage, .audiobook-fact-value, .audiobook-row-title, .audiobook-section-title, .audiobook-description-title, .audiobook-description-series, .skyline-now-playing-label, .action-popover-title, .action-popover-detail, .action-popover-header-title):where(:not([dir="ltr"] *)),
+.audiobook-title, .audiobook-series, .audiobook-credits, .audiobook-state-line, .audiobook-about, .audiobook-passage, .audiobook-fact-value, .audiobook-row-title, .audiobook-section-title, .audiobook-description-title, .audiobook-description-series, .skyline-now-playing-label, .action-popover-title, .action-popover-detail, .action-popover-header-title, .details-facts-overview-text):where(:not([dir="ltr"] *)),
 :where(:root[dir="rtl"] .details-person-hero) .browse-title:where(:not([dir="ltr"] *)) { unicode-bidi: plaintext; text-align: right; }
 /* Native browse screens, 1920x1080, targeting Tizen 8.0's Chromium 108 engine. */
 .browse.section-catalog { padding: 56px 80px; font-weight: 400; }
@@ -284,8 +284,15 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .browse .details-series-rail .skyline-continue .browse-art { height: calc(200px * var(--poster-scale, 1)); }
 .details-facts { margin: 51px 0 0; }
 .details-facts-table { max-width: 1400px; margin: 14px 0 0; }
+/* TVDetailFactsSection (silo-apple b4e4855e:44-63): permanent series overview above the facts grid. */
+.details-facts-overview { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 26px; }
+.details-facts-overview.details-facts-overview-only { padding-bottom: 8px; }
+.details-facts-overview-text { margin: 0; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 34.8px; color: rgba(237,237,237,.88); transition: opacity .2s ease-in-out; }
+.details-facts-overview-text.is-translating { opacity: .5; }
+.details-facts-overview .description-translation-status { display: flex; align-items: center; gap: 6px; margin: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 24px; }
+.details-facts-divider { height: 1px; background: rgba(255,255,255,.08); }
 .details-fact-row { display: flex; gap: 64px; padding: 22px 0; border-top: 1px solid rgba(255,255,255,.08); }
-.details-fact-row:first-child { border-top: 0; }
+.details-fact-row:first-child, .details-facts-divider + .details-fact-row { border-top: 0; }
 .details-fact-row dt { width: 260px; flex-shrink: 0; font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 700; letter-spacing: 2.25px; color: rgba(237,237,237,.5); }
 .details-fact-row dd { margin: 0; font-size: calc(22px * var(--silo-sf-cap-scale)); }
 .details-facts-table:focus { outline: none; background: rgba(255,255,255,.06); }
