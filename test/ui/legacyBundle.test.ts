@@ -970,10 +970,10 @@ test("Next episode mirrors in Arabic and cycles as one button on the lowered bun
             return getComputedStyle(node).direction === "rtl" && title!.left > auto!.right && auto!.left > ask!.right && ask!.left > off!.right
                 && node.scrollWidth <= node.clientWidth;
         }));
-        await tv.page.keyboard.press("Enter");
+        await tv.remote(LEFT);
         await tv.eventually(async () => await row.locator('[aria-current="true"]').textContent() === translate("settings.playback.nextEpisodeAsk", undefined, "ar"), "Ask selected");
         assert.equal(await tv.focused(), "next-episode");
-        await tv.remote(RIGHT);
+        await tv.remote(BACK);
         assert.equal(await tv.focused(), "playback");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
@@ -2328,7 +2328,7 @@ for (const legacy of [false, true]) test(`Always on saves the whole pair on retr
         await tv.page.locator('[data-focus="subtitle-mode"]').focus();
         const start = tv.fake.requests.length;
         tv.fake.script(path, problem(503, "unavailable", "Unavailable"));
-        await tv.page.keyboard.press("Enter");
+        await tv.remote(LEFT);
         await tv.page.getByRole("dialog", { name: "اختيار لغة الترجمة" }).waitFor();
         assert.equal(await tv.focused(), "subtitle-language:ar");
         await tv.page.keyboard.press("Enter");
