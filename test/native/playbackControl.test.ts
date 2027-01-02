@@ -640,6 +640,21 @@ test("a hold that nobody renews plays on after a second, also in the middle of i
     }
 });
 
+test("a seek that freezes the TV does not end the hold", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    await run(rig)(1_000);
+    rig.controller.parkRemote(600);
+    // No timer runs for three seconds, and then the seek is over.
+    (rig.h.clock as unknown as { time: number }).time += 3_000;
+    rig.avplay.finishSeek();
+    await rig.h.clock.advance(300);
+    assert.deepEqual([rig.avplay.state, rig.controller.remoteState()?.held], ["PAUSED", true]);
+    await rig.h.clock.advance(1_200);
+    assert.equal(rig.avplay.state, "PLAYING", "and without a leader it still plays on");
+    rig.controller.destroy();
+});
+
 test("a pause ends a hold, and the start that was to follow does not undo it", async () => {
     const rig = await controlRig();
     await startMovie(rig);

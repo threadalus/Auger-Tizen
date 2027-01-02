@@ -921,10 +921,15 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.dropHold(attempt);
         const limit = new RemoteHold(this.deps.clock.now() / 1000);
         const hold: NonNullable<Attempt["hold"]> = { limit, cancel: () => undefined };
+        let looked = this.deps.clock.now();
         const watch = (): void => {
             hold.cancel = this.deps.clock.schedule(() => {
                 if (attempt.hold !== hold) return;
-                if (limit.isOver(this.deps.clock.now() / 1000)) this.releaseHold(attempt);
+                const now = this.deps.clock.now();
+                // AVPlay's own seek can freeze the page for seconds (S95C), when nobody could renew it.
+                if (now - looked > 500) limit.renew(now / 1000, true);
+                looked = now;
+                if (limit.isOver(now / 1000)) this.releaseHold(attempt);
                 else watch();
             }, 100);
         };
