@@ -67,6 +67,8 @@ jobs:
         run: python3 scripts/test-release-version.py
       - name: Test changelog generation
         run: python3 scripts/test-generate-changelog.py
+      - name: Test the Apple TV parity check
+        run: python3 scripts/ci/check-parity.test.py
       - name: Test the merge gate helper
         run: python3 scripts/test-pr-gate.py
       - name: Test the upstream blocker watcher
@@ -100,3 +102,23 @@ jobs:
           printf '%s' "${PR_BODY}" > "${RUNNER_TEMP}/pr-body.md"
           python3 scripts/generate-changelog.py check-pr --title "${PR_TITLE}" --body-file "${RUNNER_TEMP}/pr-body.md" \
             ${BASE_SHA:+--base-sha "${BASE_SHA}"} ${HEAD_SHA:+--head-sha "${HEAD_SHA}"}
+
+  parity:
+    name: Apple TV parity
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check differences from Apple TV
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        # The checkout is the merge with the base branch, so older branches read the current table.
+        run: |
+          printf '%s' "${PR_BODY}" > "${RUNNER_TEMP}/pr-body.md"
+          python3 scripts/ci/check-parity.py --title "${PR_TITLE}" --body-file "${RUNNER_TEMP}/pr-body.md" \
+            --base HEAD^1 --head HEAD

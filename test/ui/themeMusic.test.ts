@@ -63,8 +63,8 @@ test("Theme music cycles Off, Once and Loop in one Title Pages row and writes on
         const id = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
         assert.ok(id);
         const device = settings.device("p-owner", id);
-        for (const [mode, enabled, loop] of [["Once", true, false], ["Loop", true, true], ["Off", false, false]] as const) {
-            await tv.page.keyboard.press("Enter");
+        for (const [key, mode, enabled, loop] of [[39, "Once", true, false], [39, "Loop", true, true], [37, "Once", true, false], [37, "Off", false, false]] as const) {
+            await tv.remote(key);
             await tv.eventually(async () => device.get(THEME_MUSIC_ENABLED_KEY) === enabled && device.get(THEME_MUSIC_LOOP_KEY) === loop && tv.pendingReplies === 0, mode);
             assert.equal(await tv.focused(), "theme-music");
             assert.equal(await row.locator("[aria-current]").textContent(), mode);
@@ -75,8 +75,22 @@ test("Theme music cycles Off, Once and Loop in one Title Pages row and writes on
             await tv.remote(38);
             assert.equal(await tv.focused(), "theme-music");
         }
-        assert.equal(tv.fake.paths().filter(path => path === "PUT /settings/values/ui.theme_music_enabled?scope=profile_device").length, 3);
-        assert.equal(tv.fake.paths().filter(path => path === "PUT /settings/values/ui.theme_music_loop?scope=profile_device").length, 3);
+        assert.equal(tv.fake.paths().filter(path => path === "PUT /settings/values/ui.theme_music_enabled?scope=profile_device").length, 4);
+        assert.equal(tv.fake.paths().filter(path => path === "PUT /settings/values/ui.theme_music_loop?scope=profile_device").length, 4);
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog", { name: "Theme Music" });
+        await dialog.waitFor();
+        assert.deepEqual(await dialog.getByRole("radio").allTextContents(), ["Off", "Once", "Loop"]);
+        assert.equal(await dialog.getByRole("radio", { checked: true }).textContent(), "Off");
+        await dialog.getByRole("radio", { name: "Loop", exact: true }).click();
+        await tv.eventually(async () => device.get(THEME_MUSIC_ENABLED_KEY) === true && device.get(THEME_MUSIC_LOOP_KEY) === true && tv.pendingReplies === 0, "loop saved from picker");
+        assert.equal(await tv.focused(), "theme-music");
+        assert.equal(await row.locator("[aria-current]").textContent(), "Loop");
+        await tv.page.keyboard.press("Enter");
+        await dialog.waitFor();
+        assert.equal(await dialog.getByRole("radio", { checked: true }).textContent(), "Loop");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "theme-music");
     });
 });
 
@@ -91,7 +105,7 @@ for (const loop of [true, false]) test(`the saved ${loop ? "Loop" : "Once"} mode
         assert.equal(await tv.focused(), "advisory-age");
         await tv.remote(38);
         assert.equal(await tv.focused(), "theme-music");
-        await tv.remote(37);
+        await tv.remote(10009);
         assert.equal(await tv.focused(), "appearance");
         assert.equal(tv.fake.paths().some(path => path.startsWith("PUT ")), false);
     });
@@ -104,7 +118,7 @@ test("a save in flight does not stop the D-pad", async () => {
         const held = tv.fake.hold("/settings/values/ui.theme_music_enabled", true);
         try {
             await tv.page.locator('[data-focus="theme-music"]').focus();
-            await tv.page.keyboard.press("Enter");
+            await tv.remote(39);
             await tv.eventually(async () => tv.fake.requests.some(request => request.method === "PUT" && request.path.includes("ui.theme_music_enabled")), "save waiting");
             assert.equal(await tv.focused(), "theme-music");
             await tv.page.keyboard.press("ArrowDown");

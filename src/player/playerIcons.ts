@@ -282,6 +282,11 @@ export function transportChannelIcon(previous: boolean): string {
     return transportSvg(`<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="${previous ? "M12.5 27.5l9.5-10 9.5 10" : "M12.5 17.5l9.5 10 9.5-10"}"/>`);
 }
 
+/** `tablecells`, on the Guide button. */
+export function transportGuideIcon(): string {
+    return svg(`<g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1" y="3.5" width="22" height="17" rx="2.5"/><path d="M1 9.2h22M1 14.8h22M12 3.5v17"/></g>`);
+}
+
 /** list.bullet in its 34px frame. */
 export function transportChannelsIcon(): string {
     return transportSvg(`<g fill="currentColor"><circle cx="10.8" cy="14.8" r="1.8"/><circle cx="10.8" cy="22.5" r="1.8"/><circle cx="10.8" cy="30.2" r="1.8"/></g><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M17 14.8H33.7M17 22.5H33.7M17 30.2H33.7"/>`, 5, 34);

@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
-import { FakeHome } from "../native/support/fakeHome.ts";
+import { enrichHome, FakeHome } from "../native/support/fakeHome.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
@@ -30,6 +30,7 @@ class KeyedHome extends FakeHome {
             if (row.id === "resume/opaque") row.titleKey = "home.section.continueWatching";
             if (row.id === "recent/12") { row.titleKey = "home.section.recentlyAddedIn"; row.titleArgs = { library: "Movies" }; }
         }
+        enrichHome(this, { "movie:m0001": { user_state: { played: false, is_favorite: false, in_watchlist: false } } });
     }
 }
 

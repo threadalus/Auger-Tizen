@@ -4,7 +4,7 @@ import { scheduleStart, scheduleTime, type ScheduleZone } from "../ui/liveTVTime
 import { shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import { menuIcon } from "../ui/navigationIcon.ts";
-import { episodeLine, kindLabel, markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
+import { episodeLine, kindLabel, markedHeading, programMark, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
 import type { OnNow } from "../ui/liveTVOnNow.ts";
 import { el } from "../ui/screen.ts";
 import type { Clock } from "../api/clock.ts";
@@ -59,8 +59,8 @@ export function stationName({ number, name }: LiveTVChannel): HTMLElement {
     return line;
 }
 
-/** TVPlayerControls.swift:681-696,744-777 and LiveTVHUD.swift:365-389. */
-export function mountStationLine(context: ChannelPresentation, footer: HTMLElement, title: HTMLElement) {
+/** TVPlayerControls.swift:681-696,744-777 and LiveTVHUD.swift:365-389. A scheduled file brings its own title once it plays. */
+export function mountStationLine(context: ChannelPresentation, footer: HTMLElement, title: HTMLElement, titled = context.station.mode === "live") {
     const { station, schedule, base } = context;
     const line = el("div", "channel-line");
     const details = el("div", "channel-details");
@@ -84,9 +84,9 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         const listed = program && program.listing !== "none";
         const slot = item?.now && item.now.program.id === program?.id ? item.now : undefined;
         const timed = listed && program.endAt > program.startAt;
-        if (stream) {
-            const heading = slot ? programTitle(slot) : program?.title;
-            title.textContent = !listed ? translate("tv.guide.noListings") : heading === station.name ? "" : heading ?? "";
+        if (titled) {
+            title.textContent = program?.listing === "none" ? translate("tv.guide.noListings")
+                : (slot ? programTitle(slot) : program?.title) ?? station.name;
         }
         const rating = slot?.summary?.contentRating ?? program?.rating;
         if (previous !== program || locale !== shownLocale() || rated !== rating) {
@@ -104,6 +104,49 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         badge.textContent = stream && paused ? translate("player.stats.phasePaused") : translate("tv.player.live");
         return timed ? program : undefined;
     };
+}
+
+/** LiveTVStreamView.swift:1268-1337. What was on, over the buttons of a live channel that stopped. */
+export function mountStationBanner(station: LiveTVChannel, schedule: OnNow, base: string) {
+    const element = el("div", "channel-banner");
+    const copy = el("div", "channel-banner-copy");
+    const progress = el("span", "live-tv-progress");
+    element.append(stationLogo(station, base, element), copy);
+    let drawn: readonly unknown[] = [];
+    function update(): void {
+        const item = schedule.item(station.id);
+        const slot = item?.now;
+        const program = slot?.program;
+        const unlisted = program?.listing === "none";
+        const zone = schedule.timezone;
+        const state = [slot, item?.next, zone, shownLocale()];
+        if (!copy.firstChild || state.some((value, index) => value !== drawn[index])) {
+            drawn = state;
+            const line = el("div", "channel-banner-line");
+            line.append(el("bdi", "channel-station", displayName(station)));
+            copy.replaceChildren(line);
+            if (program && !unlisted) line.append(el("bdi", "channel-banner-range", timeRange(program, zone)));
+            const title = unlisted ? translate("tv.guide.noListings") : slot && programTitle(slot);
+            if (title && title !== station.name) copy.append(el("bdi", unlisted ? "channel-banner-title unlisted" : "channel-banner-title", title));
+            if (program && !unlisted) {
+                const facts = el("div", "channel-banner-facts");
+                const mark = programMark(program);
+                if (program.kind) facts.append(kindLabel(program.kind));
+                if (mark) facts.append(el("span", "channel-banner-mark", translate(mark === "tv.program.live" ? "tv.program.liveBroadcast" : mark)));
+                if (facts.firstChild) copy.append(facts);
+            }
+            if (!unlisted && item?.next && item.next.program.listing !== "none") {
+                copy.append(el("div", "channel-banner-next", translate("tv.player.next", { title: isolated(programTitle(item.next)) })));
+            }
+            if (program && !unlisted) {
+                const track = el("div", "channel-progress");
+                track.append(progress);
+                copy.append(track);
+            }
+        }
+        if (program) updateClock(program, schedule.now, progress, undefined);
+    }
+    return { element, update };
 }
 
 export function stationRow(station: LiveTVChannel, current: LiveTVChannel, base: string, select: (station: LiveTVChannel) => void) {

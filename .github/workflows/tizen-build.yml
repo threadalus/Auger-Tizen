@@ -3,7 +3,7 @@ name: Tizen Builds
 # CI gate: tests and a packaged .wgt on main pushes and pull requests.
 # Packages Auger.wgt with the Tizen SDK public distributor certificate (no
 # personal Samsung TV certificates or DUIDs) and uploads the auger-wgt artifact.
-# release.yml runs automatically after this workflow succeeds on main.
+# release.yml publishes only a main commit that passed this workflow.
 
 on:
   push:

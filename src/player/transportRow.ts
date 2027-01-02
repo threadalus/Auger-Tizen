@@ -73,5 +73,5 @@ export function mountTransport(toggle: () => void, open: (entry: PlayerMenuEntry
         buttons[Math.max(0, Math.min(index + delta, buttons.length - 1))]?.focus();
     }
     label();
-    return { element, pause, menuButtons, label, update, move };
+    return { element, pause, stations, menuButtons, label, update, move };
 }

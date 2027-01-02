@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.44.2] - 2027-01-02
+
+### Fixes
+
+- **Live TV**: Match Apple TV's tuning screen and Channels list ([#1487](https://github.com/threadalus/Auger-Tizen/pull/1487), [`3b8f88aa`](https://github.com/threadalus/Auger-Tizen/commit/3b8f88aa))
+
+## [1.44.1] - 2027-01-01
+
+### Fixes
+
+- **Playback**: Offer Retry for a lost session and fix four small player and Live TV faults ([#1482](https://github.com/threadalus/Auger-Tizen/pull/1482), [`17382720`](https://github.com/threadalus/Auger-Tizen/commit/17382720))
+
 ## [1.44.0] - 2027-01-01
 
 ### Features

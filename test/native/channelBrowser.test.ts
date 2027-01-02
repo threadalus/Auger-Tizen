@@ -58,7 +58,7 @@ async function browser() {
     const history = new ChannelHistory(h.storage, session.server.serverId, session.activeProfile?.id);
     const refused = () => assert.fail("unexpected refusal");
     const schedule = new OnNow(session, h.clock, () => {}, refused);
-    const pages = new ChannelPages(session, h.clock, schedule, history, () => {});
+    const pages = new ChannelPages(session, h.clock, schedule, history, false, () => {});
     const paths = () => h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path);
     return { ...h, pages, history, schedule, session, paths };
 }

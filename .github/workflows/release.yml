@@ -1,18 +1,21 @@
 name: Release
 
-# Releases main after Tizen Builds passes on it. scripts/release-version.py
-# picks vX.Y.Z from the Conventional Commits since the latest published release
-# (or skips the release when none needs one), and this workflow signs Auger.wgt
-# with the Tizen SDK public distributor certificate (no personal TV DUIDs),
-# reserves the tag, publishes it on a GitHub Release with notes from
-# scripts/generate-changelog.py, and commits the notes directly to CHANGELOG.md
-# on main. Run it by hand to force a bump or a version. See docs/releasing.md.
+# Publishes what merged to main since the last release, as one release, every six
+# hours or when run by hand for an urgent fix. Merging never publishes by itself,
+# and nothing publishes unless the PUBLISH_RELEASES repository variable is "on".
+# scripts/release-version.py picks vX.Y.Z from the Conventional Commits since the
+# latest published release (or skips the release when none needs one), and this
+# workflow signs Auger.wgt with the Tizen SDK public distributor certificate (no
+# personal TV DUIDs), reserves the tag, publishes it on a GitHub Release with notes
+# from scripts/generate-changelog.py, and commits the notes directly to CHANGELOG.md
+# on main. See docs/releasing.md.
 
 on:
-  workflow_run:
-    workflows: ["Tizen Builds"]
-    types: [completed]
-    branches: [main]
+  schedule:
+    # The release times, in Melbourne time all year. Change the interval here only.
+    # Off the hour, when GitHub delays or drops fewer runs.
+    - cron: "17 5,11,17,23 * * *"
+      timezone: Australia/Melbourne
   workflow_dispatch:
     inputs:
       bump:
@@ -31,10 +34,8 @@ on:
         type: string
 
 # One release at a time, so each run sees the tag the previous one created.
-# Non-qualifying workflow_run completions (such as failed builds) use their own
-# group so they never displace a queued green release.
 concurrency:
-  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)) && 'release' || format('release-skip-{0}', github.run_id) }}
+  group: release
   cancel-in-progress: false
   queue: max
 
@@ -48,17 +49,13 @@ defaults:
 jobs:
   prepare:
     name: Choose the version
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
+    if: vars.PUBLISH_RELEASES == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read # check Tizen Builds on the commit
+      checks: read # the required checks on the commit
+      pull-requests: read # whether each merged PR has user-facing notes
     outputs:
       should_release: ${{ steps.version.outputs.should_release }}
       version: ${{ steps.version.outputs.version }}
@@ -67,56 +64,52 @@ jobs:
       bump: ${{ steps.version.outputs.bump }}
       target_sha: ${{ steps.target.outputs.target_sha }}
     steps:
-      - name: Resolve the commit to release
-        id: target
-        env:
-          EVENT: ${{ github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          if [[ "${EVENT}" == "workflow_dispatch" ]]; then
-            if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
-              echo "::error::Releases are made from main."
-              exit 1
-            fi
-            echo "target_sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
-          else
-            echo "target_sha=${RUN_SHA}" >> "${GITHUB_OUTPUT}"
-          fi
-
       - name: Check out sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.target.outputs.target_sha }}
           fetch-depth: 0 # all tags and the commits since the latest one
           persist-credentials: false
 
-      - name: Require Tizen Builds to have passed on this commit
-        if: github.event_name == 'workflow_dispatch'
+      - name: Find the commit to release
+        id: target
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ steps.target.outputs.target_sha }}
         run: |
-          # Bot CHANGELOG.md commits are marked [skip ci], so they do not trigger Tizen Builds.
-          # Walk back past any single-parent commits that modified only CHANGELOG.md so manual
-          # dispatches validate the exact code tree that passed Tizen Builds.
-          checked_sha="${TARGET_SHA}"
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Releases are made from main."
+            exit 1
+          fi
+          required="$(gh api "repos/${GITHUB_REPOSITORY}/rules/branches/main" \
+            --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]')"
+          if [[ "$(jq length <<< "${required}")" -eq 0 ]]; then
+            echo "::error::main has no required checks to rely on."
+            exit 1
+          fi
+          # Bot CHANGELOG.md commits are marked [skip ci], so no required check runs on them.
+          # Walk back past them to the commit that was tested, and release that one.
+          target_sha="$(git rev-parse HEAD)"
           while true; do
-            run_state="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow tizen-build.yml \
-              --branch main --commit "${checked_sha}" --limit 1 --json status,conclusion \
-              --jq '.[0] | if . == null then "missing" elif (.conclusion // "") != "" then .conclusion else .status end')"
-            if [[ "${run_state}" == "success" ]]; then
-              exit 0
-            fi
-            parents="$(git rev-list --parents -n 1 "${checked_sha}")"
+            check_runs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${target_sha}/check-runs?per_page=100" \
+              --jq '.check_runs[] | {name, started_at, state: (.conclusion // .status)}' | jq -s .)"
+            # The newest result of each required check. Skipped counts as passed, as it does in the ruleset.
+            states="$(jq -n --argjson required "${required}" --argjson runs "${check_runs}" \
+              '[$required[] as $name | {name: $name, state: ([$runs[] | select(.name == $name)] | max_by(.started_at) | .state // "missing")}]')"
+            parents="$(git rev-list --parents -n 1 "${target_sha}")"
             parent_count="$(( $(wc -w <<< "${parents}") - 1 ))"
-            changed_files="$(git diff-tree --no-commit-id --name-only -r --root "${checked_sha}")"
-            if [[ "${run_state}" == "missing" && "${parent_count}" -eq 1 && "${changed_files}" == "CHANGELOG.md" ]]; then
-              checked_sha="$(git rev-parse "${checked_sha}^")"
+            changed_files="$(git diff-tree --no-commit-id --name-only -r --root "${target_sha}")"
+            if [[ "${parent_count}" -eq 1 && "${changed_files}" == "CHANGELOG.md" ]] &&
+               jq -e 'all(.state == "missing")' <<< "${states}" > /dev/null; then
+              target_sha="$(git rev-parse "${target_sha}^")"
               continue
             fi
-            echo "::error::Tizen Builds has not passed on ${checked_sha::9} (${run_state}). Release once it is green."
-            exit 1
+            break
           done
+          failing="$(jq -r 'map(select(.state | IN("success", "skipped", "neutral") | not) | "\(.name): \(.state)") | join(", ")' <<< "${states}")"
+          if [[ -n "${failing}" ]]; then
+            echo "::error::main has not passed its required checks on ${target_sha::9} (${failing}). Nothing is published. The next scheduled run tries again."
+            exit 1
+          fi
+          echo "target_sha=${target_sha}" >> "${GITHUB_OUTPUT}"
 
       - name: Choose the version
         id: version
@@ -130,8 +123,27 @@ jobs:
           # only published releases count as released.
           gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate \
             --jq '.[] | select(.draft == false) | .tag_name' > "${RUNNER_TEMP}/published-tags.txt"
-          python3 scripts/release-version.py next --bump "${BUMP}" --version "${VERSION}" --target "${TARGET_SHA}" \
-            --published-tags-file "${RUNNER_TEMP}/published-tags.txt" | tee -a "${GITHUB_OUTPUT}"
+          plan="$(python3 scripts/release-version.py next --bump "${BUMP}" --version "${VERSION}" --target "${TARGET_SHA}" \
+            --published-tags-file "${RUNNER_TEMP}/published-tags.txt")"
+
+          # A fix whose pull request says "None" under Release Notes is internal, so it waits for a user-facing change.
+          if [[ "${BUMP}" == "auto" && -z "${VERSION}" && "${plan}" == should_release=true* && "${plan}" != *bump=recover ]]; then
+            previous_tag="$(sed -n 's/^previous_tag=//p' <<< "${plan}")"
+            git log --format=%s "${previous_tag:+${previous_tag}..}${TARGET_SHA}" \
+              | sed -nE 's/.*\(#([0-9]+)\)[[:space:]]*$/\1/p' | sort -un \
+              | while read -r pr_number; do
+                  # A 404 is an issue number, so its commit type decides. Any other error stops the run, and the next one tries again.
+                  gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" --jq '{number, body}' 2> "${RUNNER_TEMP}/pr-error" ||
+                    grep -F "HTTP 404" "${RUNNER_TEMP}/pr-error" >&2 ||
+                    { cat "${RUNNER_TEMP}/pr-error" >&2; exit 1; }
+                done | jq -s 'map(select(.number))' > "${RUNNER_TEMP}/waiting-prs.json"
+            notes="$(python3 scripts/generate-changelog.py release --version 0.0.0 ${previous_tag:+--from "${previous_tag}"} \
+              --to "${TARGET_SHA}" --pr-notes-file "${RUNNER_TEMP}/waiting-prs.json")"
+            if grep -qxF -- "- General maintenance and stability improvements." <<< "${notes}"; then
+              plan="${plan/should_release=true/should_release=false}"
+            fi
+          fi
+          echo "${plan}" | tee -a "${GITHUB_OUTPUT}"
 
       - name: Summarize
         env:
@@ -144,7 +156,7 @@ jobs:
           if [[ "${SHOULD_RELEASE}" == "true" ]]; then
             echo "Releasing **${TAG}** (${BUMP} bump since ${PREVIOUS_TAG:-the first commit}) from ${TARGET_SHA::9}." >> "${GITHUB_STEP_SUMMARY}"
           else
-            echo "No release for ${TARGET_SHA::9}: it is already released, or no commit since ${PREVIOUS_TAG:-the first commit} is a feat, fix, perf, revert or breaking change." >> "${GITHUB_STEP_SUMMARY}"
+            echo "No release for ${TARGET_SHA::9}: it is already released, or nothing since ${PREVIOUS_TAG:-the first commit} is user-facing." >> "${GITHUB_STEP_SUMMARY}"
           fi
 
   wgt:
@@ -265,7 +277,8 @@ jobs:
   publish:
     name: Publish the GitHub Release
     needs: [prepare, wgt, sign-update]
-    if: needs.prepare.outputs.should_release == 'true'
+    # Checked again so the switch also stops a rerun, or a run that was already building.
+    if: vars.PUBLISH_RELEASES == 'on' && needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
