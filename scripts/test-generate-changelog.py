@@ -1525,6 +1525,10 @@ class ReleaseDecisionTest(unittest.TestCase):
             'set -- "${args[@]}"\n'
             '[[ $# -eq 3 && "$2" == "--jq" ]]\n'
             'path="${1%%[?]*}"\n'
+            # Like gh, prints the error body to stdout too.
+            'if [[ "${path}" == */pulls/404 ]]; then\n'
+            """  echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1\n"""
+            "fi\n"
             'exec jq -r "$3" "${ANSWERS}/$(tr / _ <<< "${path}")"\n',
             encoding="utf-8",
         )
@@ -1584,8 +1588,14 @@ class ReleaseDecisionTest(unittest.TestCase):
         self.check(sha, **checks)
         return sha
 
-    def check(self, sha: str, build: str = "success", gitleaks: str = "success"):
-        states = zip(self.REQUIRED, (build, gitleaks, "skipped"))
+    def check(
+        self,
+        sha: str,
+        build: str = "success",
+        gitleaks: str = "success",
+        hygiene: str = "skipped",
+    ) -> None:
+        states = zip(self.REQUIRED, (build, gitleaks, hygiene))
         self.answer(
             f"commits/{sha}/check-runs",
             {
@@ -1714,7 +1724,7 @@ class ReleaseDecisionTest(unittest.TestCase):
     def test_every_required_check_must_pass_on_the_commit(self):
         sha = self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")
         for state in ("failure", "cancelled", "running", "missing"):
-            for check in ("build", "gitleaks"):
+            for check in ("build", "gitleaks", "hygiene"):
                 with self.subTest(state=state, check=check):
                     self.check(sha, **{check: state})
                     self.assertIn("has not passed", self.decide()["error"])
@@ -1725,6 +1735,10 @@ class ReleaseDecisionTest(unittest.TestCase):
         tip = self.record_changelog()
         self.check(tip, build="failure")
         self.assertIn("has not passed", self.decide()["error"])
+
+    def test_an_issue_number_in_a_subject_does_not_block_a_release(self):
+        sha = self.commit("fix: stop a crash (#404)")
+        self.assert_releases("v1.0.1", sha, self.decide())
 
     def test_unreadable_answers_publish_nothing(self):
         self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")

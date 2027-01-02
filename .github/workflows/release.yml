@@ -132,8 +132,11 @@ jobs:
             git log --format=%s "${previous_tag:+${previous_tag}..}${TARGET_SHA}" \
               | sed -nE 's/.*\(#([0-9]+)\)[[:space:]]*$/\1/p' | sort -un \
               | while read -r pr_number; do
-                  gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" --jq '{number, body}'
-                done | jq -s . > "${RUNNER_TEMP}/waiting-prs.json"
+                  # A 404 is an issue number, so its commit type decides. Any other error stops the run, and the next one tries again.
+                  gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" --jq '{number, body}' 2> "${RUNNER_TEMP}/pr-error" ||
+                    grep -F "HTTP 404" "${RUNNER_TEMP}/pr-error" >&2 ||
+                    { cat "${RUNNER_TEMP}/pr-error" >&2; exit 1; }
+                done | jq -s 'map(select(.number))' > "${RUNNER_TEMP}/waiting-prs.json"
             notes="$(python3 scripts/generate-changelog.py release --version 0.0.0 ${previous_tag:+--from "${previous_tag}"} \
               --to "${TARGET_SHA}" --pr-notes-file "${RUNNER_TEMP}/waiting-prs.json")"
             if grep -qxF -- "- General maintenance and stability improvements." <<< "${notes}"; then
