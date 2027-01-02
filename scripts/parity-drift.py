@@ -216,7 +216,7 @@ def apple_changes():
     issues = subprocess.run(
         ["gh", "issue", "list", "--repo", repo, "--state", "all", "--limit", "5000"]
         + ["--json", "number,title,body"],
-        capture_output=True,
+        stdout=subprocess.PIPE,
         text=True,
         check=True,
     )

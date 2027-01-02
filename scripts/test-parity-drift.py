@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "parity_drift", Path(__file__).resolve().parent / "parity-drift.py"
@@ -229,6 +232,48 @@ class AppleChangesTest(unittest.TestCase):
             self.assertEqual([(shas[path], path) for path in expected], found)
             with self.assertRaises(drift.DriftError):
                 drift.apple_commits("0" * 40, tmp)
+
+
+class MainTest(unittest.TestCase):
+    def run_main(self, command, reviewed=None, gh_fails=False):
+        """Exit code, report and programs started, with the network stubbed out."""
+        started = []
+
+        def run(args, **kwargs):
+            started.append(args[0])
+            if gh_fails and args[0] == "gh":
+                raise subprocess.CalledProcessError(1, args)
+            tracked = issue(f"https://github.com/x/silo-apple/commit/{OTHER}")
+            return mock.Mock(stdout=json.dumps([tracked]))
+
+        state = {"android_tv": {"Playback / Cast": "✅"}, "apple_tvos_files": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            notes, report = Path(tmp) / "notes.json", Path(tmp) / "report.md"
+            notes.write_text(json.dumps(changes(reviewed)))
+            extra = ["--report", str(report)] if command == "check" else []
+            with (
+                mock.patch.object(drift, "APPLE_CHANGES", notes),
+                mock.patch.object(drift, "SNAPSHOT", Path(tmp) / "snapshot.json"),
+                mock.patch.object(drift, "current_state", return_value=state),
+                mock.patch.object(drift, "apple_commits", return_value=COMMITS),
+                mock.patch.object(drift.subprocess, "run", run),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = drift.main([command, *extra])
+            return code, report.read_text() if report.exists() else None, started
+
+    def test_check_reports_apple_and_android_changes(self):
+        code, report, started = self.run_main("check")
+        self.assertEqual((0, ["gh", "git"]), (code, started))
+        self.assertIn("0b9a7c07", report)
+        self.assertNotIn("44089dd7", report)
+        self.assertIn("Playback / Cast", report)
+        self.assertEqual((0, None, []), self.run_main("update"))
+
+    def test_a_failure_exits_1_and_writes_no_report(self):
+        self.assertEqual((1, None), self.run_main("check", gh_fails=True)[:2])
+        self.assertEqual((1, None), self.run_main("check", {"0b9a7c07": "Later"})[:2])
 
 
 if __name__ == "__main__":
