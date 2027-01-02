@@ -800,10 +800,12 @@ detailTest('275 More glass obscures the page with blur and pinned Swift tint str
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
     await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
     await tv.page.locator('[data-focus="more"]').click();
-    const glass = await tv.page.locator('.details-more-popover').evaluate(node => {
+    const glass = await readLive(tv, () => {
+        const node = document.querySelector('.details-more-popover');
+        if (!(node instanceof HTMLElement) || !node.isConnected) return null;
         const style = getComputedStyle(node);
         return { blur: style.backdropFilter, tint: style.backgroundColor, border: style.borderTopColor, width: style.borderTopWidth, shadow: style.boxShadow };
-    });
+    }, null, value => value.blur !== '', 'More glass styles');
     assert.equal(glass.blur, 'blur(30px)');
     assert.equal(glass.tint, 'rgba(0, 0, 0, 0.45)');
     // strokeBorder is an overlay that takes no layout: an inset 1px ring, not a CSS border.
