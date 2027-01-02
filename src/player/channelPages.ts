@@ -28,6 +28,7 @@ export class ChannelPages {
     private readonly clock: Clock;
     private readonly schedule: OnNow;
     private readonly history: ChannelHistory;
+    private readonly paged: boolean;
     private readonly paint: () => void;
     private page: LiveTVOnNowPage | undefined;
     private pending: AbortController | undefined;
@@ -42,11 +43,12 @@ export class ChannelPages {
     stations: readonly LiveTVChannel[] = [];
     rows: ReadonlyMap<string, LiveTVOnNowItem> = new Map();
 
-    constructor(session: NativeSession, clock: Clock, schedule: OnNow, history: ChannelHistory, paint: () => void) {
+    constructor(session: NativeSession, clock: Clock, schedule: OnNow, history: ChannelHistory, paged: boolean, paint: () => void) {
         this.session = session;
         this.clock = clock;
         this.schedule = schedule;
         this.history = history;
+        this.paged = paged;
         this.paint = paint;
     }
 
@@ -66,8 +68,10 @@ export class ChannelPages {
         this.rows = new Map();
         if (complete?.length && !choice.programKind && (choice.kind === "all" || choice.kind === "search" && !choice.text)) {
             this.state = { phase: "ready" };
-            const first = Math.max(0, complete.findIndex(station => station.id === around) - AROUND);
-            this.reached = { first, end: first + FIRST_PAGE };
+            if (this.paged) {
+                const first = Math.max(0, complete.findIndex(station => station.id === around) - AROUND);
+                this.reached = { first, end: first + FIRST_PAGE };
+            }
             this.watch(complete);
         } else if (delay) {
             this.state = { phase: "loading", read: { around } };

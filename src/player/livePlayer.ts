@@ -63,7 +63,11 @@ export function mountLivePlayer(
         text.setAttribute("aria-pressed", String(current.some(track => track.type === "TEXT")));
         row.label();
         row.menuButtons.audio.hidden = audio.length < 2;
-        if (audio.length < 2 && menu.root === "audio") menu.close();
+        if (audio.length < 2 && menu.root === "audio") {
+            menu.close();
+            overlay.removeAttribute("inert");
+            row.menuButtons.playback.focus();
+        }
         // A reconnect can number the tracks again, so a pick holds only while it still names the same track. An empty list proves nothing.
         if (visit.audio && audio.length && !audio.some(track => track.index === visit.audio!.index && trackLanguage(track) === trackLanguage(visit.audio!))) visit.audio = undefined;
         selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
@@ -98,7 +102,6 @@ export function mountLivePlayer(
             visit.aspect = value;
         } catch { /* Keep the last size AVPlay accepted. */ }
     }
-    if (visit.aspect !== "Fit") setAspect(visit.aspect);
     const menu = mountPlayerMenu({
         stream: true, fixedSpeed: true, canSeek: () => false, render: draw, reveal: arm,
         live: () => ({
@@ -222,6 +225,7 @@ export function mountLivePlayer(
         ready = pictured();
         if (opened) {
             readTracks();
+            if (visit.aspect !== "Fit") setAspect(visit.aspect);
             if (returning) mode = "controls";
             returning = false;
         }
@@ -249,7 +253,8 @@ export function mountLivePlayer(
         key(key: RemoteKey, event: KeyboardEvent) {
             if (key === "stop") return close();
             if (key === "play_pause" || key === "play" || key === "pause") {
-                // Before the picture this only says how the channel comes up.
+                // LiveTVStreamPlayer.togglePause waits for a picture. Pause and Play on their own say how the channel comes up.
+                if (key === "play_pause" && !ready && !visit.pause) return;
                 const held = ready ? paused() : !!visit.pause;
                 return pause(key === "play_pause" ? !held : key === "pause");
             }

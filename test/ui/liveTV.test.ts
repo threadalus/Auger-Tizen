@@ -123,7 +123,7 @@ for (const [source, timezone, offset, start, end] of [
     } finally { await tv.page.context().close(); }
 });
 
-async function fortyStations(count = 40) {
+async function fortyStations(count = 40, modes?: string[]) {
     const { tv } = await open();
     const items = Array.from({ length: count }, (_, i) => {
         const id = String(i + 1);
@@ -137,7 +137,7 @@ async function fortyStations(count = 40) {
     tv.fake.script(feed, feedPage, feedPage);
     tv.fake.script("/tv/on-now?channel_id=16&upcoming=5", { status: 200, body: { ...page, items: [items[15]] } });
     tv.fake.script(list, lineup(items.map(item => item.channel)));
-    await enter(tv);
+    await enter(tv, modes);
     await tv.eventually(async () => await tv.focused() === "channel:1" && !tv.pendingReplies, "forty channels");
     return tv;
 }
@@ -602,7 +602,7 @@ test("the selected live channel waits for tune, preflights, plays, pauses and re
     } finally { await tv.page.context().close(); }
 });
 
-for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started live stream while Tuning is still visible, and Play/Pause returns to Tuning`, async () => {
+test("Pause holds a started live stream while Tuning is still visible, where Play/Pause waits for a picture, and then Play/Pause returns to Tuning", async () => {
     const { tv } = await open();
     try {
         tv.fake.script(feed, livePage, livePage);
@@ -618,7 +618,9 @@ for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started 
         await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
         await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
         assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
-        await tv.remote(key);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.remote(19);
         await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused live stream");
         assert.equal(await tv.page.locator(livePicture).count(), 1);
         await tv.remote(10252);
@@ -2501,7 +2503,7 @@ test("audio chosen while a channel is paused before its first picture applies on
         await tv.page.keyboard.press("Enter");
         await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
         await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
-        await tv.remote(10252);
+        await tv.remote(19);
         await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused before a picture");
         await tv.page.locator('[data-focus="audio"]').focus();
         await tv.page.keyboard.press("Enter");
@@ -2814,7 +2816,7 @@ test("double Play/Pause skips a channel that was paused before its first picture
         await tv.jump(300);
         await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
         await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
-        await tv.remote(10252);
+        await tv.remote(19);
         await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused before a picture");
         await tv.remote(427);
         await tv.jump(300);
@@ -3363,6 +3365,32 @@ test("a live channel opens its controls while it tunes and keeps them for the pi
     } finally { await tv.page.context().close(); }
 });
 
+test("a live reconnect keeps the open controls and the chosen picture size", async () => {
+    const { tv } = await watchStream();
+    try {
+        await tv.page.evaluate(() => {
+            const { avplay } = window.webapis;
+            Object.assign(avplay, { setDisplayMethod: (mode: string) => avplay.calls.push("display " + mode) });
+        });
+        const sizes = () => tv.page.evaluate(() => window.webapis.avplay.calls.filter(call => call.startsWith("display ")));
+        await playbackSetting(tv, "aspect");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "playback");
+        const stretch = ["display PLAYER_DISPLAY_MODE_FULL_SCREEN"];
+        assert.deepEqual(await sizes(), stretch);
+        tv.fake.scripted.set(sessionPath + "/heartbeat", [{ status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "upstream_lost" } }]);
+        await tv.jump(3100);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "replacement live prepare");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
+        assert.equal(await tv.focused(), "playback");
+        await finishStreamStart(tv);
+        assert.equal(await tv.focused(), "playback");
+        assert.deepEqual(await sizes(), [...stretch, ...stretch]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Back leaves a live channel that has no picture even with its controls open", async () => {
     const tv = await openLive([{ status: 201, body: ready }]);
     try {
@@ -3405,8 +3433,8 @@ test("a live channel that stopped shows what was on over one row of buttons", as
     } finally { await tv.page.context().close(); }
 });
 
-test("the Channels count waits until the list has been reached from end to end", async () => {
-    const tv = await fortyStations(70);
+for (const live of [true, false]) test(`the Channels count ${live ? "waits until the list has been reached from end to end" : "shows at once on a Server without live channels"}`, async () => {
+    const tv = await fortyStations(70, live ? ["scheduled", "live"] : ["scheduled"]);
     try {
         tv.fake.script(station("1"), airing("a", "42", 60000, "1"));
         await tv.page.keyboard.press("Enter");
@@ -3414,6 +3442,7 @@ test("the Channels count waits until the list has been reached from end to end",
         await tv.eventually(async () => !tv.pendingReplies, "lineup");
         await holdForChannels(tv);
         const count = tv.page.locator(".channel-count");
+        if (!live) return assert.equal(await count.innerText(), "70");
         assert.equal(await count.innerText(), "");
         for (let i = 0; i < 33; i++) await tv.remote(40);
         assert.equal(await count.innerText(), "");

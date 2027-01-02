@@ -299,7 +299,7 @@ export function mountChannelPlayer(
         section.classList.add("browsing-channels");
         drawer = mountChannelBrowser(section, session, clock, {
             schedule: request.schedule, base: request.base, current: channel, complete: complete ? lineup : undefined,
-            history, tip: !vertical && history.needsTip, choice, anchor, close: closeDrawer,
+            history, paged: !!request.capabilities?.()?.supportedModes.includes("live"), tip: !vertical && history.needsTip, choice, anchor, close: closeDrawer,
             select(target) {
                 closeDrawer();
                 if (target.id !== channel.id) select(target);
@@ -498,6 +498,7 @@ export function mountChannelPlayer(
             returning = false;
         }
         spinner.hidden = !busy;
+        name.hidden = layout !== "card";
         if (name.dataset.station !== channel.id) {
             name.dataset.station = channel.id;
             name.replaceChildren(stationLogo(channel, request.base, name), el("bdi", "", [channel.number, channel.name].filter(Boolean).join(" ")));
@@ -769,7 +770,8 @@ export function mountChannelPlayer(
         else if (key === "back" || key === "stop") leave();
         else if (key === "play_pause" && live?.state.phase === "playing"
             && (live.state.mode === "expired" || live.state.mode === "interrupted")) live.pause(false);
-        else if (key === "play_pause" || key === "play" || key === "pause") setPaused(key === "play_pause" ? !visit.pause : key === "pause");
+        // A live channel that stopped has nothing to pause.
+        else if ((panel.dataset.layout !== "failed" || live?.state.phase === "playing") && (key === "play_pause" || key === "play" || key === "pause")) setPaused(key === "play_pause" ? !visit.pause : key === "pause");
     }
 
     function visibility(): void {

@@ -59,6 +59,8 @@ interface ChannelBrowserOptions {
     current: LiveTVChannel;
     complete: readonly LiveTVChannel[] | undefined;
     history: ChannelHistory;
+    /** A Server with live channels: Apple TV reads its list in pages. */
+    paged: boolean;
     tip: boolean;
     choice: ChannelChoice;
     anchor?: string | undefined;
@@ -100,7 +102,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     const preview = channelPreview(session, clock, schedule, current, base, select);
     drawer.append(rail, head, type, list, result, menu, preview.column);
     root.append(drawer, preview.preview, hint);
-    const pages = new ChannelPages(session, clock, schedule, history, paint);
+    const pages = new ChannelPages(session, clock, schedule, history, options.paged, paint);
     let menuRead = new AbortController();
     const mounted = new Map<string, ReturnType<typeof stationRow> & { station: LiveTVChannel }>();
     let index = -1;

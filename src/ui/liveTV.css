@@ -63,7 +63,7 @@
 .channel-message .player-spinner-mark[hidden], .channel-message .channel-detail:empty { display: none; }
 .channel-message .channel-heading { margin: 0; font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 500; letter-spacing: .5px; }
 .channel-message .channel-detail { margin: 0; font-size: calc(29px * var(--silo-sf-cap-scale)); line-height: 36px; font-weight: 500; letter-spacing: .3px; opacity: .8; }
-.channel-card:not([data-layout="card"]) .channel-name, .channel-card:not([data-layout="card"]) .channel-upcoming { display: none; }
+.channel-message .channel-name[hidden], .channel-card:not([data-layout="card"]) .channel-upcoming { display: none; }
 .channel-notice { position: absolute; z-index: 3; top: 50%; left: 50%; width: max-content; transform: translate(-50%, -50%); }
 .channel-notice:empty, .channel-card:not([hidden]) ~ .channel-notice { display: none; }
 /* LiveChannelCard: a scheduled channel with nothing to show. */
