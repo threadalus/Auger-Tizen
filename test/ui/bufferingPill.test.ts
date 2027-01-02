@@ -461,7 +461,10 @@ test("a skip pill is reported so the buffering pill can wait for it", async () =
     const { page } = await open();
     try {
         assert.equal(await page.evaluate(() => window.player.skipPillShown), false);
-        await show(page, { ...playing(), skipMarker: { kind: "recap", startSeconds: 0, endSeconds: 15 }, positionSeconds: 5 });
+        // Skip prompts start once playback is running (IntroSkipPrompt.swift:235) and stay reported through a stall.
+        await show(page, { ...playing({ buffering: false }), skipMarker: { kind: "recap", startSeconds: 0, endSeconds: 15 }, positionSeconds: 5 });
+        assert.equal(await page.evaluate(() => window.player.skipPillShown), true);
+        await show(page, { ...playing({ buffering: true }), skipMarker: { kind: "recap", startSeconds: 0, endSeconds: 15 }, positionSeconds: 5 });
         assert.equal(await page.evaluate(() => window.player.skipPillShown), true);
         await show(page, playing());
         assert.equal(await page.evaluate(() => window.player.skipPillShown), false);
