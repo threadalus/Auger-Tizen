@@ -526,8 +526,8 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
 const OUTPUT_DELAY_SECONDS = 0.3;
 /** A seek ends before its frame is there. AetherPlaybackController+Sync.swift:175. */
 const STILL_MS = 350;
-/** Apple's first guess (AetherPlaybackController.swift:140) on a clock that runs ahead of the picture. */
-const FIRST_PLAY_DELAY_SECONDS = 0.25 + OUTPUT_DELAY_SECONDS;
+/** AVPlay's clock moves as soon as Play is called (within 70 ms on an S95C, 2 January 2027), and only the picture comes later. */
+const FIRST_PLAY_DELAY_SECONDS = OUTPUT_DELAY_SECONDS;
 const PLAY_DELAY_KEY = "auger.remote.playDelay";
 
 /** Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not. */

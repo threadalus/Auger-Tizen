@@ -40,12 +40,14 @@ function follow(player: { position: number; lateness?: number; load?: number; la
     return { drift: leader(now) - at(), starts, parks };
 }
 
-test("a seek that lands short is aimed further the next time", () => {
-    const result = follow({ position: 100, lands: target => target - 1 }, now => now + 100.4 - START, 60);
-    assert.equal(result.parks.length, 2);
-    // It landed after 0.66 s, so the next one is given 0.68.
-    near(result.parks[1]!.position - result.parks[1]!.at - 100.4, 0.68 + LEAD + 0.15);
-    near(result.drift, 0);
+test("a seek that lands on a later keyframe is waited for, not repeated", () => {
+    // A converted stream lands 2 s past its target, an original file on the next keyframe.
+    for (const [lands, load] of [[(target: number) => target + 2, 0.9], [(target: number) => Math.ceil(target / 10.4) * 10.4, 2.9]] as const) for (const start of [100, 103, 107]) {
+        const result = follow({ position: start, lands, load }, now => now + start + 0.4 - START, 60);
+        assert.ok(result.parks.length <= 2, `${result.parks.length} seeks from ${start}`);
+        assert.equal(result.starts.length, 1);
+        near(result.drift, 0);
+    }
 });
 
 test("a TV whose seeks go nowhere plays on instead of standing still", () => {

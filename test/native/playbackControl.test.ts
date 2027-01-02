@@ -575,7 +575,7 @@ test("a screen held for others stands on its frame without being paused, and sta
     assert.equal(rig.controller.remoteScreen()?.isReady, false, "its frame may still be on its way");
     await pass(10);
     const parked = rig.controller.remoteScreen()!;
-    assert.deepEqual([parked.isReady, parked.isRolling, parked.lead], [true, false, 0.63]);
+    assert.deepEqual([parked.isReady, parked.isRolling, parked.lead], [true, false, 0.38]);
     rig.controller.parkRemote(600);
     assert.equal(rig.avplay.calls.at(-1), "seekTo 600000");
     assert.equal(rig.controller.remoteScreen()?.isReady, false);
@@ -585,25 +585,25 @@ test("a screen held for others stands on its frame without being paused, and sta
     rig.controller.keepHold();
     await pass(350);
     assert.deepEqual([rig.controller.remoteScreen()?.position, rig.controller.remoteScreen()?.isReady], [600, true]);
-    const due = rig.h.clock.now() + 800;
-    rig.controller.startRemote(0.8);
+    const due = rig.h.clock.now() + 550;
+    rig.controller.startRemote(0.55);
     await pass(240);
     assert.equal(rig.avplay.state, "PAUSED");
     await pass(20);
-    assert.equal(rig.avplay.state, "PLAYING", "0.55 s before the start is due");
+    assert.equal(rig.avplay.state, "PLAYING", "0.3 s before the start is due");
     assert.equal(rig.controller.remoteState()?.held, undefined);
     await pass(1_000);
-    // It takes 0.1 s to move and 0.3 s to reach the viewer, not 0.55 s, so the next Play goes later.
+    // It takes 0.1 s to move and 0.3 s to reach the viewer, so the next Play goes a little earlier.
     const screen = rig.controller.remoteScreen()!;
     assert.ok(Math.abs(screen.lead - 0.08 - 0.4) < 0.025, `${screen.lead}`);
-    assert.ok(Math.abs(screen.position - 600 - (rig.h.clock.now() - due) / 1000 - 0.15) < 0.025, `${screen.position}`);
+    assert.ok(Math.abs(screen.position - 600 - (rig.h.clock.now() - due) / 1000 + 0.1) < 0.025, `${screen.position}`);
     rig.controller.destroy();
 });
 
 test("what a Play takes here is kept for the next launch, and forgotten once a start is half a second off", async () => {
     const stored = new Map<string, string>();
     const publicStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
-    for (const [delay, before, after] of [[700, 0.55, 1], [0, 1, 0.55], [100, 0.55, 0.4]] as const) {
+    for (const [delay, before, after] of [[300, 0.3, 0.6], [900, 0.6, 0.3], [100, 0.3, 0.4]] as const) {
         const rig = await controlRig({ publicStorage });
         await startMovie(rig);
         const pass = run(rig, delay);
@@ -2046,8 +2046,8 @@ test("group corrections and socket seeks stay local, and a group for another ses
     assert.equal(r.requests().length, 0);
 });
 
-test("the player and the follower together get in step with a phone, also on a TV that is slow or seeks short", async () => {
-    for (const { delay, short, stops } of [{ delay: 250, short: 0, stops: 1 }, { delay: 50, short: 0, stops: 2 }, { delay: 600, short: 0, stops: 3 }, { delay: 250, short: 1, stops: 2 }]) {
+test("the player and the follower together get in step with a phone, also on a TV that is slow or lands on a later keyframe", async () => {
+    for (const { delay, ahead, stops } of [{ delay: 0, ahead: 0, stops: 1 }, { delay: 0, ahead: 2, stops: 1 }, { delay: 0, ahead: 6, stops: 1 }, { delay: 0, ahead: 8.3, stops: 2 }, { delay: 250, ahead: 2, stops: 2 }]) {
         const r = await groupRig(false);
         const pass = run(r, delay);
         const from = r.h.clock.now() / 1000;
@@ -2059,11 +2059,11 @@ test("the player and the follower together get in step with a phone, also on a T
             await pass(330);
             for (; done < seeks(); done++) {
                 r.avplay.finishSeek();
-                r.avplay.positionMs -= short * 1000;
+                r.avplay.positionMs += ahead * 1000;
             }
             assert.equal(r.controller.remoteState()?.paused, false);
         }
-        const gap = r.avplay.positionMs / 1000 - 0.3 - r.room.plays(r.h.clock.now() / 1000), label = `delay ${delay}, short ${short}`;
+        const gap = r.avplay.positionMs / 1000 - 0.3 - r.room.plays(r.h.clock.now() / 1000), label = `delay ${delay}, ahead ${ahead}`;
         assert.ok(Math.abs(gap) <= 0.1, `${label}: ${gap}`);
         assert.ok(seeks() - before <= stops, `${label}: ${seeks() - before} seeks`);
         assert.equal(r.avplay.state, "PLAYING", label);
