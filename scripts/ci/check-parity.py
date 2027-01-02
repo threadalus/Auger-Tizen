@@ -77,7 +77,15 @@ def check_doc(base: str, head: str) -> list[str]:
             errors.append(f"{DOC} {name}: use a unique D number and three cells.")
             continue
         after[name] = rest
-        if rest == before.get(name) or allowed(rest[1]):
+        was = before.get(name)
+        if rest == was:
+            continue
+        if allowed(rest[1]):
+            if was and was[1] == rest[1]:
+                errors.append(
+                    f"{DOC} {name}: the difference changed but its approval or test did "
+                    "not. Cite the one that covers the new wording."
+                )
             continue
         ids = findings(rest[1])
         if ids is None:
@@ -86,7 +94,6 @@ def check_doc(base: str, head: str) -> list[str]:
                 '<id>: "<their words>"`, or `Tizen limit: [<test>](<link>)`.'
             )
         elif old is not None:
-            was = before.get(name)
             known = findings(was[1]) if was else None
             if was is None or known is None or was[0] != rest[0] or not ids <= known:
                 errors.append(
@@ -96,12 +103,13 @@ def check_doc(base: str, head: str) -> list[str]:
     if old is None:
         return errors
     permits = {name for name, rest in after.items() if allowed(rest[1])}
-    seen = {*base.splitlines(), *new.splitlines()}
+    rows = [line for line in new.splitlines() if line.lstrip().startswith("|")]
+    seen = {*base.splitlines(), *rows}
     for line in head.splitlines():
         if line in seen or not re.search(r"apple|tvos", line, re.I):
             continue
         cited = set(ROW_ID.findall(line))
-        if "Matches Apple TV" in line or (cited and cited <= permits):
+        if line.rstrip().endswith("Matches Apple TV.") or (cited and cited <= permits):
             continue
         errors.append(
             f'{DOC}: "{line.strip()[:60]}" mentions Apple TV. End it with "Matches '

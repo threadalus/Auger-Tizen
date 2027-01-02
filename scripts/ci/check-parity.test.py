@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 
+import contextlib
 import importlib.util
+import io
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "check_parity", Path(__file__).resolve().parent / "check-parity.py"
@@ -78,6 +83,17 @@ class DocTest(unittest.TestCase):
         wider = doc(UNAPPROVED).replace("| Guide |", "| Guide and On Now |")
         self.assertEqual(len(self.errors(doc(UNAPPROVED), wider)), 1)
 
+    def test_widening_an_approved_row_needs_a_new_approval(self):
+        wider = doc(APPROVED).replace("| Guide |", "| Guide and On Now |")
+        self.assertEqual(len(self.errors(doc(APPROVED), wider)), 1)
+        renewed = wider.replace("26 December", "27 December")
+        self.assertEqual(self.errors(doc(APPROVED), renewed), [])
+
+    def test_prose_under_the_table_is_checked(self):
+        note = "Apple TV asks once. Auger asks twice.\n\n## Live TV"
+        head = doc(APPROVED).replace("## Live TV", note)
+        self.assertEqual(len(self.errors(doc(APPROVED), head)), 1)
+
     def test_duplicate_ids_and_a_removed_table_fail(self):
         twice = doc(APPROVED, APPROVED).replace("| D2 |", "| D1 |")
         self.assertEqual(len(self.errors(doc(), twice)), 1)
@@ -91,6 +107,7 @@ class DocTest(unittest.TestCase):
             (f"{line} See D9.", 1),
             (f"{line} See D1.", 0),
             ("- Auger asks once. Matches Apple TV.", 0),
+            ("- Matches Apple TV except that Auger asks twice.", 1),
             ("- The Server sends one page.", 0),
         ):
             with self.subTest(prose):
@@ -148,6 +165,33 @@ class PullRequestTest(unittest.TestCase):
         self.assertEqual(self.errors("", title="chore(contracts): sync"), [])
         self.assertEqual(self.errors(NOTES, title="revert: widen"), [])
         self.assertEqual(self.errors(NOTES, paths=("workers/a.ts", "docs/a.md")), [])
+
+
+class MainTest(unittest.TestCase):
+    def run_main(self, base: str, head: str, text: str) -> int:
+        outputs = {
+            ("merge-base", "b", "h"): "base\n",
+            ("show", f"h:{checker.DOC}"): head,
+            ("show", f"base:{checker.DOC}"): base,
+            ("diff", "--name-only", "--no-renames", "base", "h"): "src/ui/a.ts\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "body.md"
+            file.write_text(text)
+            argv = ["check-parity.py", "--title", "fix(live): widen"]
+            argv += ["--body-file", str(file), "--base", "b", "--head", "h"]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(checker, "git", lambda *args: outputs[args]),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                return checker.main()
+
+    def test_exit_code_covers_both_checks_in_the_right_order(self):
+        short, long = doc(APPROVED), doc(APPROVED, UNAPPROVED)
+        self.assertEqual(self.run_main(long, short, body(GOOD)), 0)
+        self.assertEqual(self.run_main(short, long, body(GOOD)), 1)
+        self.assertEqual(self.run_main(short, short, NOTES), 1)
 
 
 if __name__ == "__main__":
