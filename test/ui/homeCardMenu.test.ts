@@ -91,17 +91,17 @@ test("Home card menus list Apple's rows, labels, icons and order for each card t
         const reads = tv.fake.requests.length;
         await hold(tv, "continue_watching", "movie:m0001");
         assert.deepEqual(await rows(tv), [
-            "Resume", "Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Continue Watching",
+            "Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Continue Watching",
         ]);
         assert.equal(await menu(tv).getAttribute("aria-label"), "Movie 0001");
         assert.equal(await menu(tv).locator("h1, h2").count(), 0, "the menu has no title");
-        assert.equal(await menu(tv).locator(".card-menu-icon svg").count(), 5, "every action has its symbol");
+        assert.equal(await menu(tv).locator(".card-menu-icon svg").count(), 4, "every action has its symbol");
         assert.equal(await menu(tv).locator('[data-focus="remove"]').getAttribute("class").then(value => value?.includes("card-menu-destructive")), true);
         assert.equal(tv.fake.requests.slice(reads).filter(request => request.path.startsWith("/catalog/items/")).length, 0, "the menu opens from the row's data");
         await tv.remote(10009);
         // A Continue Watching card without a progress stamp is a merged Next Up card (HomeDismissal).
         await hold(tv, "continue_watching", "episode:s1e12");
-        assert.deepEqual(await rows(tv), ["Play", "Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Next Up"]);
+        assert.deepEqual(await rows(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Next Up"]);
         await tv.remote(10009);
         await hold(tv, "next_up", "episode:s2e11");
         assert.deepEqual(await rows(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Next Up"]);
@@ -210,16 +210,17 @@ test("Remove from Continue Watching sends the card's progress stamp", async () =
     } finally { await tv.page.context().close(); }
 });
 
-for (const failure of ["watched", "remove", "favorites"] as const) test(`a failed ${failure} change shows Apple's Couldn't Update Item alert, and OK or Back returns to the card`, async () => {
+for (const failure of ["watched", "remove", "favorites", "watchlist"] as const) test(`a failed ${failure} change shows Apple's Couldn't Update Item alert, and OK or Back returns to the card`, async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv);
+        const label = { watched: "Mark as Watched", remove: "Remove from Continue Watching", favorites: "Add to Favorites", watchlist: "Add to Watchlist" }[failure];
         for (const close of ["enter", "back"] as const) {
             if (failure === "remove") catalog.dismissalFailure = problem(500, "internal_error", "Failed to save dismissal");
             else catalog.mutationFailure = problem(500, "internal_error", "Failed");
             await hold(tv, "continue_watching", "movie:m0001");
             const reads = tv.fake.requests.filter(request => request.path.startsWith("/home/sections?")).length;
-            await menu(tv).getByRole("menuitem", { name: failure === "watched" ? "Mark as Watched" : failure === "remove" ? "Remove from Continue Watching" : "Add to Favorites" }).click();
+            await menu(tv).getByRole("menuitem", { name: label }).click();
             const alert = tv.page.getByRole("alertdialog");
             await alert.waitFor();
             assert.equal(await alert.locator("h2").innerText(), "Couldn’t Update Item");
@@ -238,7 +239,8 @@ for (const failure of ["watched", "remove", "favorites"] as const) test(`a faile
             assert.equal(await card(tv, "continue_watching", "movie:m0001").count(), 1, "a failed change keeps the card");
         }
         await hold(tv, "continue_watching", "movie:m0001");
-        assert.ok((await rows(tv)).includes(failure === "favorites" ? "Add to Favorites" : "Mark as Watched"), "the row shows the unchanged state");
+        assert.ok((await rows(tv)).includes(label), "the row shows the unchanged state");
+        assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -277,14 +279,16 @@ test("a failure during a Home refresh keeps Apple's alert, its focus and its key
     } finally { await tv.page.context().close(); }
 });
 
-test("Resume in the Continue Watching menu starts playback from the row", async () => {
+test("a second Select on Continue Watching marks the movie watched without starting playback", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        await start(tv);
+        const catalog = await start(tv);
         await hold(tv, "continue_watching", "movie:m0001");
-        await menu(tv).getByRole("menuitem", { name: "Resume" }).click();
+        await tv.page.keyboard.press("Enter");
         assert.equal(await menu(tv).count(), 0);
-        await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "Resume hands off to playback");
+        await tv.eventually(async () => catalog.mutations.length > 0 || await tv.page.evaluate(() => window.browseHarness.plays.length > 0), "second Select ran the first action");
+        assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
+        assert.deepEqual(catalog.mutations, ["POST /watched/movie%3Am0001"]);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -401,7 +405,7 @@ test("a change that fails after Settings opens waits for Home before showing its
     } finally { await tv.page.context().close(); }
 });
 
-test("Resume chosen while a failure waits starts playback first and keeps the alert for a visible Home", async () => {
+test("choosing a Continue Watching action after a failed save shows the waiting alert on Home", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv);
@@ -411,15 +415,16 @@ test("Resume chosen while a failure waits starts playback first and keeps the al
         await menu(tv).getByRole("menuitem", { name: "Add to Favorites" }).click();
         await hold(tv, "continue_watching", "movie:m0001");
         answer.release();
-        await jumpUntil(tv, 100, async () => catalog.mutations.includes("PUT /favorites/movie%3Am0001") && await menu(tv).getByRole("menuitem", { name: "Add to Favorites" }).count() === 1, "failure while the menu is open");
-        await menu(tv).getByRole("menuitem", { name: "Resume" }).click();
-        await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "Resume hands off to playback");
-        await tv.jump(500);
-        // The harness hands playback off and returns to Home at once; the held alert may show only on a visible Home.
-        if (await tv.page.getByRole("alertdialog").count() === 1) {
-            assert.equal(await tv.page.locator('.browse[data-view="home"]').evaluate(node => (node as HTMLElement).hidden), false);
-            assert.equal(await tv.focused(), "card-alert-ok");
-        }
+        const watchlist = menu(tv).getByRole("menuitem", { name: "Add to Watchlist" });
+        await tv.eventually(async () => await watchlist.getAttribute("aria-disabled") === null, "the failed save re-enables the menu");
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        await watchlist.click();
+        await tv.page.getByRole("alertdialog").waitFor();
+        await tv.eventually(async () => catalog.mutations.length === 2, "Watchlist change sent");
+        assert.deepEqual(catalog.mutations, ["PUT /favorites/movie%3Am0001", "PUT /watchlist/movie%3Am0001"]);
+        assert.equal(await tv.page.locator('.browse[data-view="home"]').evaluate(node => (node as HTMLElement).hidden), false);
+        assert.equal(await tv.focused(), "card-alert-ok");
+        assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

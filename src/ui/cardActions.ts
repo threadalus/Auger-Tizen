@@ -18,14 +18,12 @@ import { NotInterestedStore } from "./notInterestedStore.ts";
 import { heldSelect, listenSelectRelease, moveSelect, releasedSelect, swallowSelect } from "./selectRelease.ts";
 
 /** What the opener knows about the card. A missing flag offers no action. */
-export type MenuCard = Pick<Card, "id" | "title" | "type"> & Partial<Pick<Card, "played" | "favorite" | "watchlist" | "notInterested" | "positionSeconds" | "seriesId">> & {
+export type MenuCard = Pick<Card, "id" | "title" | "type"> & Partial<Pick<Card, "played" | "favorite" | "watchlist" | "notInterested" | "seriesId">> & {
     /** A Details season pill, whose menu is Apple's season-only Mark Season Watched or Unwatched. */
     readonly seasonPill?: boolean;
 };
 
 export interface CardMenuOptions {
-    /** Continue Watching's Play or Resume row (MediaRow.showsPlayInContextMenu). */
-    readonly play?: (() => void) | undefined;
     /** Home's Continue Watching and Next Up rows offer Remove (SectionRow.offersHomeDismissal). */
     readonly dismissal?: HomeDismissal | undefined;
     /** Home injects its watched handler into every row and localizes its update failure alert (`home.updateFailed`). */
@@ -58,11 +56,10 @@ export interface CardActionsHost {
     readonly canAlert?: () => boolean;
 }
 
-type Row = { readonly key: string; readonly label: string; readonly icon: keyof typeof ICONS; readonly destructive?: boolean; readonly change?: boolean; readonly run: () => void };
+type Row = { readonly key: string; readonly label: string; readonly icon: keyof typeof ICONS; readonly destructive?: boolean; readonly run: () => void };
 
 /** SF Symbols the menu draws, on a 24 point grid. */
 const ICONS = {
-    "play.fill": '<path d="M7 4.5v15l12.5-7.5Z" fill="currentColor"/>',
     "checkmark.circle": '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7.8 12.3 2.9 2.9 5.6-6.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     "checkmark.circle.fill": '<circle cx="12" cy="12" r="9.5" fill="currentColor"/><path d="m7.8 12.3 2.9 2.9 5.6-6.1" fill="none" stroke="var(--icon-ink, #000)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     "circle": '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
@@ -215,7 +212,7 @@ export class CardActions {
             button.tabIndex = -1;
             button.setAttribute("role", "menuitem");
             button.setAttribute("data-focus", row.key);
-            if (busy && row.change === true) button.setAttribute("aria-disabled", "true");
+            if (busy) button.setAttribute("aria-disabled", "true");
             button.append(menuLabel(row.label), cardActionIcon(row.icon));
             button.addEventListener("click", () => {
                 if (button.getAttribute("aria-disabled") === "true") return;
@@ -269,52 +266,50 @@ export class CardActions {
         if (card.seasonPill === true) {
             if (card.played === undefined) return rows;
             const watched = card.played;
-            rows.push({ change: true, key: "watched", label: translate(watched ? "detail.more.markSeasonUnwatched" : "detail.more.markSeasonWatched"), icon: watched ? "circle" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, false) });
+            rows.push({ key: "watched", label: translate(watched ? "detail.more.markSeasonUnwatched" : "detail.more.markSeasonWatched"), icon: watched ? "circle" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, false) });
             return rows;
         }
         // TVEpisodeRail.swift:614-688 (post-silo-apple#1253): Watch state then Favorites and Watchlist alone.
         if (options.episodeRail === true) {
             if (card.played !== undefined) {
                 const watched = card.played;
-                rows.push({ change: true, key: "watched", label: translate(watched ? "detail.more.markEpisodeUnwatched" : "detail.more.markEpisodeWatched"), icon: watched ? "checkmark.circle.fill" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, false) });
+                rows.push({ key: "watched", label: translate(watched ? "detail.more.markEpisodeUnwatched" : "detail.more.markEpisodeWatched"), icon: watched ? "checkmark.circle.fill" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, false) });
             }
             if (card.favorite !== undefined) {
                 const favorite = card.favorite;
-                rows.push({ change: true, key: "favorites", label: translate(favorite ? "detail.more.removeFavorite" : "detail.more.addFavorite"), icon: favorite ? "heart.fill" : "heart", run: () => this.change(card.id, "favorites", !favorite, false) });
+                rows.push({ key: "favorites", label: translate(favorite ? "detail.more.removeFavorite" : "detail.more.addFavorite"), icon: favorite ? "heart.fill" : "heart", run: () => this.change(card.id, "favorites", !favorite, false) });
             }
             if (card.watchlist !== undefined) {
                 const watchlist = card.watchlist;
-                rows.push({ change: true, key: "watchlist", label: translate(watchlist ? "detail.watchlistRemove" : "detail.watchlistAdd"), icon: watchlist ? "bookmark.fill" : "bookmark", run: () => this.change(card.id, "watchlist", !watchlist, false) });
+                rows.push({ key: "watchlist", label: translate(watchlist ? "detail.watchlistRemove" : "detail.watchlistAdd"), icon: watchlist ? "bookmark.fill" : "bookmark", run: () => this.change(card.id, "watchlist", !watchlist, false) });
             }
             return rows;
         }
-        const play = options.play;
-        if (play !== undefined) rows.push({ key: "card-play", label: (card.positionSeconds ?? 0) > 0 ? "Resume" : "Play", icon: "play.fill", run: play });
         // MediaCard.canSetWatched: SectionRow's handler, or a card with user state that is not a square audiobook cover.
         if (home || options.sectionRow === true || (card.played !== undefined && card.type !== "audiobook")) {
             const watched = card.played === true;
-            rows.push({ change: true, key: "watched", label: watched ? "Mark as Unwatched" : "Mark as Watched", icon: watched ? "circle" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, home) });
+            rows.push({ key: "watched", label: watched ? "Mark as Unwatched" : "Mark as Watched", icon: watched ? "circle" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, home) });
         }
         if (card.favorite !== undefined) {
             const favorite = card.favorite;
-            rows.push({ change: true, key: "favorites", label: favorite ? "Remove from Favorites" : "Add to Favorites", icon: favorite ? "heart.slash" : "heart", run: () => this.change(card.id, "favorites", !favorite, home) });
+            rows.push({ key: "favorites", label: favorite ? "Remove from Favorites" : "Add to Favorites", icon: favorite ? "heart.slash" : "heart", run: () => this.change(card.id, "favorites", !favorite, home) });
         }
         if (card.watchlist !== undefined) {
             const watchlist = card.watchlist;
-            rows.push({ change: true, key: "watchlist", label: watchlist ? "Remove from Watchlist" : "Add to Watchlist", icon: watchlist ? "bookmark.slash" : "bookmark", run: () => this.change(card.id, "watchlist", !watchlist, home) });
+            rows.push({ key: "watchlist", label: watchlist ? "Remove from Watchlist" : "Add to Watchlist", icon: watchlist ? "bookmark.slash" : "bookmark", run: () => this.change(card.id, "watchlist", !watchlist, home) });
         }
         // MediaCardPersonalState.offersNotInterested on MediaCard and TVMediaCard: a movie or series from a server that sends the mark. EpisodeThumbCard's menu has none.
         if (options.wide !== true && card.notInterested !== undefined && (card.type === "movie" || card.type === "series")) {
             // A write still out for the title, from this menu or the page, shows the state it will leave.
             const marked = this.notInterested.state(card.id, card.notInterested, this.shownStamp);
-            rows.push({ change: true, key: "not-interested", label: translate(marked ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), icon: marked ? "hand.thumbsup" : "hand.thumbsdown", run: () => this.send(card.id, detailOperations.setNotInterested(card.id, !marked), home, () => {
+            rows.push({ key: "not-interested", label: translate(marked ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), icon: marked ? "hand.thumbsup" : "hand.thumbsdown", run: () => this.send(card.id, detailOperations.setNotInterested(card.id, !marked), home, () => {
                 this.acceptedMark.set(source, !marked);
                 if (!marked) this.host.markedNotInterested?.(card);
             }) });
         }
         const dismissal = options.dismissal;
         if (dismissal !== undefined) {
-            rows.push({ change: true, key: "remove", label: translate(dismissal.surface === "next_up" ? "cardMenu.removeNextUp" : "cardMenu.removeContinueWatching"), icon: "xmark.circle", destructive: true, run: () => this.send(card.id, detailOperations.dismissHomeItem(card.id, dismissal), home, () => { this.host.dismissed?.(card); if (this.shown?.card.id === card.id) this.close(); }) });
+            rows.push({ key: "remove", label: translate(dismissal.surface === "next_up" ? "cardMenu.removeNextUp" : "cardMenu.removeContinueWatching"), icon: "xmark.circle", destructive: true, run: () => this.send(card.id, detailOperations.dismissHomeItem(card.id, dismissal), home, () => { this.host.dismissed?.(card); if (this.shown?.card.id === card.id) this.close(); }) });
         }
         return rows;
     }
@@ -354,7 +349,7 @@ export class CardActions {
 
     /** HomeView's `.alert` (home.updateFailed) or MediaActionFeedback (PersonalStateNotice.failed(nil)) elsewhere. */
     private alert(home: boolean): void {
-        // A reopened menu keeps its focus and Resume action until it closes.
+        // A reopened menu keeps focus until it closes.
         if (this.shown !== undefined || this.host.canAlert?.() === false) { this.deferredAlert = { home }; return; }
         if (this.active) this.dismiss();
         const ok = el("button", "card-alert-button", home ? translate("home.updateFailed.ok") : "OK");

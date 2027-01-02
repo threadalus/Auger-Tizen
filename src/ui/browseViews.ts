@@ -445,7 +445,7 @@ export function cardItem(card: Card, context: ViewContext): FocusItem | undefine
     const line = episodeLine(card);
     const play = card.type === "movie" || card.type === "episode" ? () => context.resume?.(card.id, card.title, line) : undefined;
     const sectionRow = context.homeRow !== undefined;
-    return mediaItem({ key: card.id, element, ...(play === undefined ? {} : { play }) }, card, context, { play: continuing ? play : undefined, dismissal: home ? homeDismissal(card, context.homeRow) : undefined, home, sectionRow, wide: thumbnail });
+    return mediaItem({ key: card.id, element, ...(play === undefined ? {} : { play }) }, card, context, { dismissal: home ? homeDismissal(card, context.homeRow) : undefined, home, sectionRow, wide: thumbnail });
 }
 
 export function cardItems(cards: readonly Card[], context: ViewContext): FocusItem[] {

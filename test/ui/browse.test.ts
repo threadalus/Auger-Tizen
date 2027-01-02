@@ -4718,18 +4718,22 @@ browseTest("Continue movie Select opens its Details without playback", async tv 
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 0);
 });
 
-browseTest("Continue context menu offers Resume without activating Select", async (tv, catalog) => {
+browseTest("Continue episode context menu leaves playback on the remote", async (tv, catalog) => {
     catalog.progress.set("episode:s1e12", 420);
     // The menu reads the row, as Apple's does; reload Home so the row carries the new position.
     await tv.page.evaluate(() => { window.browseHarness.destroy(); window.browseHarness.mount(); });
     await tv.page.locator('[data-section="continue_watching"] [data-focus="episode:s1e12"]').waitFor();
     await settled(tv);
     await tv.page.locator('[data-section="continue_watching"] [data-focus="episode:s1e12"]').click({ button: "right" });
-    await tv.page.locator('[data-focus="card-play"]').waitFor();
-    assert.equal(await tv.page.locator('[data-focus="card-play"]').innerText(), "Resume");
+    await tv.page.getByRole("menu").waitFor();
+    assert.equal(await tv.focused(), "watched");
+    assert.equal(await tv.page.getByRole("menuitem", { name: /^(Play|Resume)$/ }).count(), 0);
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 0);
-    await tv.page.locator('[data-focus="card-play"]').click();
-    await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "context Resume handoff");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "episode:s1e12");
+    await tv.remote(10252);
+    await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "Play/Pause handoff");
+    assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays.map(p => [p.contentId, p.startSeconds])), [["episode:s1e12", 420]]);
 }, { catalog: new FakeDetails() });
 
 browseTest("episode-aware Search opens the series and preserves explicit information, query and Back focus", async (tv, catalog) => {
