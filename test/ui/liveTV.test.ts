@@ -3216,6 +3216,33 @@ for (const opened of [false, true]) test(`a live channel that refuses a change r
     } finally { refused.release(); await tv.page.context().close(); }
 });
 
+test("a message that replaces another keeps its own eight seconds", async () => {
+    const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("refused", "live")] });
+    try {
+        const heartbeat = sessionPath + "/heartbeat";
+        tv.fake.script(station("refused"), liveTune);
+        tv.fake.script("/tv/channels/refused/session", problem(409, "tv_stream_limit_reached", "private"));
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        const notice = tv.page.locator(".channel-notice");
+        assert.match(await notice.innerText(), /Couldn’t switch/);
+        tv.fake.scripted.set(heartbeat, [{ status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "upstream_lost" } }]);
+        await tv.remote(19);
+        await tv.eventually(async () => paths(tv).includes(heartbeat) && !tv.pendingReplies, "ended heartbeat");
+        tv.fake.scripted.set(heartbeat, Array(4).fill({ status: 200, body: ready }));
+        await tv.jump(2000);
+        await tv.remote(10252);
+        await finishStreamStart(tv);
+        await tv.jump(7999);
+        assert.match(await notice.innerText(), /restarted/);
+        await tv.jump(1);
+        assert.equal(await notice.isVisible(), false);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a refused scheduled start returns to the previous channel without controls and with a single load", async () => {
     const tv = await watchScheduled(60000);
     try {
