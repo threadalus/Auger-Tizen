@@ -1,8 +1,69 @@
 # Parity Decisions and Non-Obvious Contract Rules
 
-Deliberate divergences from `silo-apple`, owner layout decisions, and backend/security invariants that code alone does not explain.
+The rule is in [AGENTS.md](../AGENTS.md#boundaries-and-workflow). Only an Approved or Tizen limit row below allows a difference. The notes after the table describe how Auger works today and approve nothing.
 
-**The parity rule (owner, 2 January 2027):** “Parity means identical to apple tvos in function and look unless not actually capable with tizen or i have approved a change like the post play screen.” A divergence in look or function needs the owner’s approval or a shown Tizen limit, and its entry says which. An entry without either describes what Auger does today and approves nothing.
+## Differences from Apple TV
+
+Finding IDs come from the 2 January 2027 audit. Delete a row in the pull request that fixes it. New notes that mention Apple TV end with "Matches Apple TV." or cite an approved row.
+
+| ID | Difference | Status |
+|---|---|---|
+| D1 | Auger's name, icon, logo, launch and loading branding | Approved: owner, 21 November 2026, T3 thread 1864c920: "we are renaming the tizen app from Silo to Auger. Use these files instead of silo's nothing else changes" |
+| D2 | Samsung's own keyboard for typing | Approved: owner, 14 November 2026, T3 thread 1864c920: "Do not implement apples single line keyboard. Keyboards are device specific" |
+| D3 | Search layout while the Samsung keyboard is open | Approved: owner, 15 November 2026, T3 thread 1864c920: "because of the samsung keyboard this is going to be one of those areas where we wont be able to match apple" |
+| D4 | Up Next is one page, without the status line, air date, runtime or Auto-play toggle | Approved: owner, 30 December 2026, T3 thread 97bbfd06: "Love it" |
+| D5 | Audiobooks stay hidden | Approved: owner, 2 December 2026, T3 thread fb25a380: "Audiobooks will not be supported" |
+| D6 | Diagnostics go to GitHub, not to Silo | Approved: owner, 25 November 2026, T3 thread 1236fb89: "Go with the local diagnostics with pre-filled GitHub bug report" |
+| D7 | Watchlist opens on the first title | Approved: owner, 26 December 2026, T3 thread 429b29dc: "First title" |
+| D8 | Find Trailers stays in the More menu | Approved: owner, 30 December 2026, T3 thread 2fc3c40f: "Keep it" |
+| D9 | Watch Companion recaps and Catch Me Up, before Apple TV merges them | Approved: owner, 30 December 2026, T3 thread 9ae755a8: "build 1365 in a new thread using the upstream Apple work to build on if they haven’t finished it" |
+| D10 | Performance Mode | Approved: owner, 19 December 2026, T3 thread 6112ea07: "merge the pr leaving the issue open" |
+| D11 | Update checks and installs inside the app | Approved: owner, 1 January 2027, T3 thread 4c8a9396: "can we add a manual check for updates option in the app" |
+| D12 | The TV joins Silo's device list as a Roku | Approved: owner, 31 December 2026, T3 thread e51edab7: "Register as a Roku, as Hopper does" |
+| D13 | No HLS subtitle tracks | Tizen limit: [S95C test, 29 November 2026](tizen-platform.md#avplay-and-hls-quirks-s95c-tizen-90-empirical-findings) |
+| D14 | No buffer, dropped-frame or sync figures, and no connection recovery evidence | Tizen limit: [S95C probe, 21 November 2026](tizen-platform.md#avplay-and-hls-quirks-s95c-tizen-90-empirical-findings) |
+| D15 | The Live TV buffer comes from the Server, not AVPlay | Tizen limit: [S95C test, 2 January 2027](tizen-platform.md#live-tv-buffer-on-the-s95c-1434) |
+| D16 | Notifications inbox, which Apple TV lacks | Waiting for the owner (A-08) |
+| D17 | No coloured edge bar on Guide programmes | Waiting for the owner (LTV-39) |
+| D18 | Back at the top asks before leaving | Waiting for the owner (A-31) |
+| D19 | Watch Party is off until turned on | Waiting for the owner (P02) |
+| D20 | Errors never show the Server's own text | Waiting for the owner (P37) |
+| D21 | YouTube trailers are hidden | Not approved: must match Apple TV (B09) |
+| D22 | Styled and picture subtitles are not drawn by the app | Not approved: must match Apple TV (P08) |
+| D23 | Collection pages offer Try Again during automatic retries | Not approved: must match Apple TV (B43) |
+| D24 | Person All asks for video only | Not approved: must match Apple TV (B54) |
+| D25 | One unanswered AI subtitle job blocks every job for that file | Not approved: must match Apple TV (P28) |
+| D26 | Subtitle Sync polls and has no status card | Not approved: must match Apple TV (P10) |
+| D27 | Allowed titles has no search and no collections | Not approved: must match Apple TV (A-06) |
+| D28 | Settings resets use another dialog size and wrapping | Not approved: must match Apple TV (A-28) |
+| D29 | Customize Home stays open on Done and Back after a failed load | Not approved: must match Apple TV (B38) |
+| D30 | Positioned subtitles are moved and scaled to stay on the picture | Not approved: must match Apple TV (P27) |
+| D31 | Episode menus read a season's list states ahead | Not approved: must match Apple TV (B59) |
+| D32 | A playback the Server ended waits for Go Back | Not approved: must match Apple TV (P17) |
+| D33 | Movie Details' top area grows past 690 px | Not approved: must match Apple TV (B49) |
+| D34 | Movie progress refreshes again after Start Over | Not approved: must match Apple TV (B58) |
+| D35 | Home caption glow appears without a fade, and slow translations follow other rules | Not approved: must match Apple TV (B37) |
+| D36 | Backdrop tint is drawn at 960x540 | Not approved: must match Apple TV (B61) |
+| D37 | The last picture stays while another title loads | Not approved: must match Apple TV (no finding yet) |
+| D38 | Watchlist and Favorites load 24 titles at a time | Not approved: must match Apple TV (B41) |
+| D39 | Unreadable subtitle languages and commentary matches are dropped | Not approved: must match Apple TV (P38) |
+| D40 | A missing session is renewed once, and a changed installation ends playback | Not approved: must match Apple TV (P37) |
+| D41 | Connection tests run only for a learned limit | Not approved: must match Apple TV (P36) |
+| D42 | No Live TV rows on Home | Not approved: must match Apple TV (LTV-01) |
+| D43 | No live rewind | Not approved: must match Apple TV (LTV-02) |
+| D44 | The channel's own live stream is never requested | Not approved: must match Apple TV (LTV-03) |
+| D45 | A new live channel waits for the old session to close | Not approved: must match Apple TV (LTV-04) |
+| D46 | Programme details offer Watch only for what is on now | Not approved: must match Apple TV (LTV-08) |
+| D47 | No bitrate limit or last HEVC retry for live channels | Not approved: must match Apple TV (LTV-13) |
+| D48 | On-screen channel logo settings differ, without HDR brightness | Not approved: must match Apple TV (LTV-14, LTV-15, LTV-47) |
+| D49 | The live buffer picker misses inherited amounts | Not approved: must match Apple TV (LTV-16) |
+| D50 | Every scheduled channel change waits 300 ms, and rejoin delays never reset | Not approved: must match Apple TV (LTV-21) |
+| D51 | Picture size is forgotten after each channel visit | Not approved: must match Apple TV (LTV-24) |
+| D52 | The Guide keeps a time menu | Not approved: must match Apple TV (LTV-26) |
+| D53 | Scheduled-only Servers keep collections and time jumps in menus | Not approved: must match Apple TV (LTV-27) |
+| D54 | The Guide shows at most six rows | Not approved: must match Apple TV (LTV-28) |
+| D56 | Info stays in the Playback menu | Not approved: must match Apple TV (P23) |
+| D57 | Captions move below the title while controls show | Not approved: must match Apple TV (P26) |
 
 ## Security and `/api/v2` boundaries
 
@@ -142,7 +203,7 @@ Guide, On Now and the shared player controls follow [silo-apple at 9cf66a72](htt
 - **Programme details.** Select tunes a channel or current programme and opens details for another time. Play/Pause tunes the focused channel live, even on a past or future programme. Hold Select for programme details when available, then the favourite action. Samsung keeps Watch in details limited to current broadcasts. See `TVLiveTVGuideView.swift:385-394,1131-1145,1523-1542` and `TVLiveTVGuideGrid.swift:668-700,719-736`. Open in library requires a successful Profile-scoped title read. Search groups channels, current programmes and later matches. Choosing a later match opens its slot.
 - **Programme times.** Guide and On Now use the TV clock until the effective `tv.timezone` source shows the Profile chose a zone. The Server returns UTC for an unset zone too. An explicit choice uses the schedule’s zone, including UTC. If the TV does not recognise the zone, Guide uses the supplied offset at each instant across daylight saving changes and On Now uses the first offset. A failed settings read uses the TV clock and retries on the next refresh.
 - **Remote.** On 1 January 2027 the owner adopted the player shortcuts from [silo-apple 9cf66a72](https://github.com/Silo-Server/silo-apple/tree/9cf66a72c49131b972b3865ac060da0276537a8d/iosApp/iosApp/Screens/Player). Over the picture, Up, Down and Select show the controls with Play/Pause focused. Select answers a visible skip or buffering prompt first. Movies, episodes and trailers reveal the controls on keydown. Info stays under Playback.
-- **Shared controls.** Films, episodes and both kinds of channel use the same title, clock, end time, timeline and buttons. Play/Pause comes first, followed by Channels, Subtitles, Audio, Playback and Next episode where available. The timeline and button order stay left to right in Arabic, aligned to the physical right so corner pills take the physical left without overlapping. A newly arriving timed skip prompt takes focus over open controls (excluding menus, scrubs, and held Select presses) and hands focus back when it expires into its untimed state, while opening controls over an already-visible pill keeps Play/Pause focused. Back closes one layer at a time, including the controls over a paused picture. The controls hide after five seconds of playback and stay open while paused or in a menu. See `docs/tvos-focus.md:459-496`, `TVPlayerChrome.swift:6-38,61-97,139-199,221-245`, `TVPlayerControls.swift:256-278,344-379,681-708,744-811,888-924,955-970` and `TVPlayerTransportCluster.swift:48-70,96-103`.
+- **Shared controls.** Films, episodes and both kinds of channel use the same title, clock, end time, timeline and buttons. Play/Pause comes first, followed by Channels, Subtitles, Audio, Playback and Next episode where available. The timeline and button order stay left to right in Arabic, aligned to the physical right so corner pills take the physical left without overlapping. A newly arriving timed skip prompt takes focus over open controls (excluding menus, scrubs, and held Select presses) and hands focus back when it expires into its untimed state, while opening controls over an already-visible pill keeps Play/Pause focused. Back closes one layer at a time, including the controls over a paused picture. The controls hide after five seconds of playback and stay open while paused or in a menu. See `docs/tvos-focus.md:459-496`, `TVPlayerChrome.swift:6-38,61-97,139-199,221-245`, `TVPlayerControls.swift:256-278,344-379,681-708,744-811,888-924,955-970` and `TVPlayerTransportCluster.swift:48-70,96-103`. Matches Apple TV.
 - **Captions.** Auger moves dialogue only when the title or controls would cover it. The timeline alone leaves lower-third dialogue in place. Positioned signs keep their authored coordinates. Samsung controls where AVPlay draws native text tracks.
 - **Channels.** A channel waits for Up or Down to come up before acting on a tap. Hold either arrow for 500 ms over the picture or controls to open Channels. The list ignores the held arrow until release and closes back to the picture or the control that opened it. While a scheduled channel tunes or has nothing to show, a tap does nothing and a hold still opens Channels. On a live channel that stopped, neither does anything: its buttons have focus.
 - **Skipping.** On movies, episodes and scheduled channels, physical Left skips back and Right skips forward by the Profile’s intervals, including in Arabic. Over the picture, a tap on release shows only the timeline for three seconds. Focus stays on the picture. After 350 ms of quiet the first tap seeks immediately. Further taps add up to one seek 350 ms after the last. Watch Party keeps the whole burst together and only the host can seek. See `SeekIntervals.swift:192-222` and `PlayerViewModel.swift:9942-9995`.
