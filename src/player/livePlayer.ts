@@ -62,9 +62,10 @@ export function mountLivePlayer(
         text.hidden = captions === undefined;
         text.setAttribute("aria-pressed", String(current.some(track => track.type === "TEXT")));
         row.label();
+        const lost = audio.length < 2 && (menu.root === "audio" || document.activeElement === row.menuButtons.audio);
         row.menuButtons.audio.hidden = audio.length < 2;
-        if (audio.length < 2 && menu.root === "audio") {
-            menu.close();
+        if (lost) {
+            if (menu.root === "audio") menu.close();
             overlay.removeAttribute("inert");
             row.menuButtons.playback.focus();
         }

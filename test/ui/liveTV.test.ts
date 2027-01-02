@@ -3392,6 +3392,22 @@ test("a live reconnect keeps the open controls and the chosen picture size", asy
     } finally { await tv.page.context().close(); }
 });
 
+for (const open of [true, false]) test(`a reconnect to one audio track moves from ${open ? "the Audio menu" : "the Audio button"} to Playback`, async () => {
+    const { tv } = await watchStream();
+    try {
+        await tv.remote(38);
+        await tv.page.locator('[data-focus="audio"]').focus();
+        if (open) await tv.page.keyboard.press("Enter");
+        tv.fake.scripted.set(sessionPath + "/heartbeat", [{ status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "upstream_lost" } }]);
+        await tv.jump(3100);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "replacement live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.audioTracks.length = 1; });
+        await finishStreamStart(tv);
+        assert.equal(await tv.focused(), "playback");
+        assert.equal(await tv.page.locator(".player-menu:visible").count(), 0);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Back leaves a live channel that has no picture even with its controls open", async () => {
     const tv = await openLive([{ status: 201, body: ready }]);
     try {
@@ -3449,6 +3465,41 @@ for (const live of [true, false]) test(`the Channels count ${live ? "waits until
         assert.equal(await count.innerText(), "");
         await tv.remote(40);
         assert.equal(await count.innerText(), "70");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Pause and Play/Pause on a stopped live channel leave the next try playing", async () => {
+    const tv = await openLive([problem(409, "tv_stream_limit_reached", "private"), { status: 201, body: ready }]);
+    try {
+        await message(tv, "No stream is free");
+        await tv.remote(19);
+        await tv.remote(10252);
+        await tv.remote(19);
+        assert.equal(await tv.focused(), "retry");
+        await tv.page.keyboard.press("Enter");
+        await finishStreamStart(tv);
+        assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+test("the Channels count opened in the middle appears once the first station is reached", async () => {
+    const tv = await fortyStations(50, ["scheduled", "live"]);
+    try {
+        tv.fake.script(station("33"), airing("a", "42", 60000, "33"));
+        for (let i = 0; i < 8; i++) await tv.remote(40);
+        assert.equal(await tv.focused(), "channel:33");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.eventually(async () => !tv.pendingReplies, "lineup");
+        await holdForChannels(tv);
+        assert.equal(await tv.focused(), "station:33");
+        const count = tv.page.locator(".channel-count");
+        assert.equal(await count.innerText(), "");
+        // The first page holds rows 13 to 52. Row 24 is the first within twelve of its start.
+        for (let i = 0; i < 8; i++) await tv.remote(38);
+        assert.equal(await count.innerText(), "");
+        await tv.remote(38);
+        assert.equal(await count.innerText(), "50");
     } finally { await tv.page.context().close(); }
 });
 
