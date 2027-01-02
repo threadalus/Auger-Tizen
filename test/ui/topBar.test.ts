@@ -1448,7 +1448,11 @@ test("open library pickers match Apple TV: no heading, trailing tick and chevron
             assert.equal(state0.trailing1Forward, true, `${tab}: chevron carries icon-forward for RTL mirroring`);
             assert.equal(state0.trailing1Opacity, "0.5", `${tab}: unfocused trailing chevron is 0.5 opacity`);
             if (rows[2] !== undefined) {
-                assert.notEqual(state0.leadMixedPath, state0.lead0Path, `${tab}: mixed library uses distinct stacked-layers glyph`);
+                assert.equal(
+                    state0.leadMixedPath,
+                    "M2 8 12 3 22 8 12 13ZM2 13 12 18 22 13M2 18 12 23 22 18",
+                    `${tab}: mixed library uses the stacked-layers glyph`,
+                );
             }
             assert.equal(state0.flPadding, "10px", `${tab}: flyout padding matches Apple flyoutPadding (10px)`);
             assert.equal(state0.flWidth, 300, `${tab}: flyout width is 300px`);
@@ -1648,5 +1652,91 @@ test("single-library picker, scrolling long lists, and scaled picker text match 
         assert.equal(scaled.clearsTrail, true, "scaled label clears trailing icon");
         assert.ok(scaled.centerDelta <= 1.5, `scaled flyout center delta ${scaled.centerDelta}px`);
         assert.equal(scaled.withinViewport, true, "scaled flyout stays inside 1080p");
+    } finally { await tv.page.context().close(); }
+});
+
+test("multi-library picker clamps to leave room for its flyout near the trailing edge in LTR and RTL", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        await tv.page.evaluate(() => { window.browseHarness.allowAudiobooks = true; });
+        const catalog = new RecommendationsCatalog();
+        const owner = catalog.households.get("p-owner");
+        assert.ok(owner);
+        owner.hidden = [];
+        owner.libraries.push(
+            { id: "300", name: "Music", type: "music", sort_order: 20 },
+            { id: "301", name: "Fiction Audiobooks", type: "audiobooks", sort_order: 21 },
+            { id: "302", name: "History Audiobooks", type: "audiobooks", sort_order: 22 },
+        );
+        await start(tv, null, catalog);
+        await tv.page.locator('[data-focus="profiles"]').click();
+        await tv.page.locator('[data-focus="settings"]').click();
+        const showBooks = tv.page.locator('[data-focus="show-audiobooks"]');
+        await showBooks.waitFor();
+        if (await showBooks.getAttribute("aria-checked") !== "true") await showBooks.click();
+        for (let i = 0; i < 3 && !(await tv.page.locator('[data-view="home"]').isVisible()); i++) await tv.remote(10009);
+        await tv.page.locator('[data-view="home"]').waitFor();
+        await tv.page.locator('[data-focus="audiobooks"]').waitFor();
+        // Long preceding tab labels push the multi-library Audiobooks tab past the 778px clamp threshold near the trailing edge.
+        await tv.page.evaluate(() => {
+            for (const key of ["home", "movies", "series", "music"]) {
+                const tab = document.querySelector<HTMLElement>(`.skyline-roots [data-focus="${key}"]`);
+                if (tab !== null) tab.textContent = "Extended Localized Tab Label";
+            }
+        });
+
+        // LTR: trailing-edge Audiobooks tab clamps level 1 to 1054px so 460 + 18 + 300 fits inside 1832px.
+        await tv.page.locator('[data-focus="audiobooks"]').focus();
+        await tv.jump(260);
+        await tv.remote(40);
+        await tv.jump(160);
+        const ltr = await tv.page.evaluate(() => {
+            const tab = document.querySelector<HTMLElement>('[data-focus="audiobooks"]')!.getBoundingClientRect();
+            const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+            const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+            const pBox = panel.getBoundingClientRect();
+            const fBox = fl.getBoundingClientRect();
+            return {
+                tabMidX: Math.round(tab.left + tab.width / 2),
+                styleLeft: panel.style.left,
+                panelWidth: Math.round(pBox.width),
+                panelRight: Math.round(pBox.right),
+                flyoutLeft: Math.round(fBox.left),
+                flyoutRight: Math.round(fBox.right),
+            };
+        });
+        assert.ok(ltr.tabMidX > 1284, `LTR tab sits past clamp threshold (${ltr.tabMidX})`);
+        assert.equal(ltr.styleLeft, "1054px", "LTR multi-library panel clamps to 1920 - 88 - 778");
+        assert.equal(ltr.panelWidth, 460, "border-box panel width stays 460px");
+        assert.equal(ltr.flyoutLeft - ltr.panelRight, 18, "LTR flyout keeps an 18px gap with no overlap");
+        assert.equal(ltr.flyoutRight, 1832, "LTR flyout ends cleanly at the right safe area");
+        await tv.remote(10009);
+
+        // RTL: trailing-edge Audiobooks tab clamps level 1 to 406px so the left-side flyout fits inside 88px.
+        await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });
+        await tv.page.locator('[data-focus="home"]').focus();
+        await tv.page.locator('[data-focus="audiobooks"]').focus();
+        await tv.jump(260);
+        await tv.remote(40);
+        await tv.jump(160);
+        const rtl = await tv.page.evaluate(() => {
+            const tab = document.querySelector<HTMLElement>('[data-focus="audiobooks"]')!.getBoundingClientRect();
+            const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+            const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+            const pBox = panel.getBoundingClientRect();
+            const fBox = fl.getBoundingClientRect();
+            return {
+                tabMidX: Math.round(tab.left + tab.width / 2),
+                styleLeft: panel.style.left,
+                panelLeft: Math.round(pBox.left),
+                flyoutLeft: Math.round(fBox.left),
+                flyoutRight: Math.round(fBox.right),
+            };
+        });
+        assert.ok(rtl.tabMidX < 636, `RTL tab sits past clamp threshold (${rtl.tabMidX})`);
+        assert.equal(rtl.styleLeft, "406px", "RTL multi-library panel clamps to 88 + 300 + 18");
+        assert.equal(rtl.panelLeft - rtl.flyoutRight, 18, "RTL flyout keeps an 18px gap with no overlap");
+        assert.equal(rtl.flyoutLeft, 88, "RTL flyout starts cleanly at the left safe area");
     } finally { await tv.page.context().close(); }
 });
