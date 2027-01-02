@@ -30,6 +30,7 @@ export interface RemoteCommand {
 /** Another screen, or this one, as far as playing in step needs it. */
 export interface RemoteDevice {
     readonly id: string;
+    readonly name?: string;
     readonly sessionId?: string;
     readonly groupId: string | undefined;
     readonly leader: boolean;
@@ -144,12 +145,12 @@ function decodeDevices(value: unknown): readonly RemoteDevice[] {
         if (typeof entry !== "object" || entry === null) return [];
         const device = entry as Record<string, unknown>;
         const id = text(device.id);
-        const sessionId = text(device.session_id);
+        const sessionId = text(device.session_id), name = text(device.name);
         const position = device.position;
         // A leader at a made-up 0 would send this TV back to the start.
         if (id === undefined || typeof position !== "number" || !Number.isFinite(position) || position < 0) return [];
         return [{
-            id, ...(sessionId === undefined ? {} : { sessionId }), groupId: text(device.group_id), leader: device.leader === true, contentId: text(device.content_id), fileId: text(device.file_id),
+            id, ...(name === undefined ? {} : { name }), ...(sessionId === undefined ? {} : { sessionId }), groupId: text(device.group_id), leader: device.leader === true, contentId: text(device.content_id), fileId: text(device.file_id),
             position, paused: device.paused === true,
         }];
     });
