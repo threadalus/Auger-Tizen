@@ -99,6 +99,8 @@ const NOTICE = 0.35;
 /** Waiting longer than this for the leader is a seek in the wrong place. */
 const LONGEST_HOLD = 8;
 const LONGEST_SEEK = LONGEST_HOLD - 0.5;
+/** So many seeks in a row without a start are enough. */
+const LONGEST_PARKS = 3;
 /** A start this little off the parked frame needs no seek. */
 const ON_HAND = 0.002;
 /** How far ahead to park when the whole group seeks: the leader takes its time to land as well. */
@@ -111,6 +113,10 @@ export class RemoteFollowing {
     private startsAt = -Infinity;
     private nextFix = -Infinity;
     private misses = 0;
+    /** A seek of AVPlay can land short of its target. What the last one missed by, and how many in a row led to no start. */
+    private asked: number | undefined;
+    private short = 0;
+    private parks = 0;
     /** The screen is on the line, or getting there on its own. */
     isSettled = false;
 
@@ -128,12 +134,15 @@ export class RemoteFollowing {
     parked(now: number): void {
         this.parkedAt = now;
         this.startsAt = this.nextFix = -Infinity;
-        this.misses = 0;
+        this.misses = this.parks = 0;
+        this.asked = undefined;
         this.isSettled = false;
     }
 
     /** Started together with the others. */
     started(when: number): void {
+        this.parks = 0;
+        this.asked = undefined;
         this.parkedAt = undefined;
         this.startsAt = when;
         this.nextFix = when + 1;
@@ -142,18 +151,20 @@ export class RemoteFollowing {
     }
 
     /** Where to be waiting for a leader that is at `leader` now. */
-    target(leader: number, lead: number): number { return leader + this.loadTime + lead + 0.15; }
+    target(leader: number, lead: number): number { return leader + this.loadTime + lead + 0.15 + this.short; }
 
     step(leaderLine: RemoteLine, screen: RemoteScreen, duration: number | undefined, now: number): RemoteStep {
         const line = leaderLine.offset;
         if (line === undefined || now < this.startsAt + 0.35 || !screen.isReady) return WAIT;
         const leader = now + line;
         // Near the end nothing is left to be in step for.
-        if (duration !== undefined && leader >= duration - 2) return screen.isRolling ? WAIT : this.starts(now + screen.lead);
+        if (duration && leader >= duration - 2) return screen.isRolling ? WAIT : this.starts(now + screen.lead);
         if (this.parkedAt !== undefined) {
             const took = now - this.parkedAt;
             this.loadTime = Math.min(LONGEST_SEEK, Math.max(0.1, (this.loadTime + took) / 2, took));
             this.parkedAt = undefined;
+            if (this.asked !== undefined) this.short = Math.min(LONGEST_SEEK, Math.max(0, this.short + this.asked - screen.position));
+            this.asked = undefined;
         }
         if (!screen.isRolling) return leaderLine.isSteady ? this.start(screen, line, duration, now) : WAIT;
         const drift = Math.abs(leader - screen.position);
@@ -179,6 +190,7 @@ export class RemoteFollowing {
     }
 
     private starts(when: number): RemoteStep {
+        this.parks = 0;
         this.startsAt = when;
         // After a correction the waits grow: a screen a little apart beats one that keeps stopping.
         this.nextFix = when + (this.misses > 0 ? Math.min(60, 4 * 2 ** this.misses) : 1);
@@ -186,10 +198,17 @@ export class RemoteFollowing {
     }
 
     private park(leader: number, screen: RemoteScreen, duration: number | undefined, now: number): RemoteStep {
+        // Better roughly in step than stuck on a frame. The next correction has to wait its turn.
+        if (!screen.isRolling && ++this.parks > LONGEST_PARKS) {
+            this.misses++;
+            return this.starts(now + screen.lead);
+        }
         this.parkedAt = now;
         const target = this.target(leader, screen.lead);
         // Parking past the end would finish the title here first.
-        return { kind: "park", position: duration === undefined ? target : Math.min(target, Math.max(leader, duration - 1)) };
+        const position = duration ? Math.min(target, Math.max(leader, duration - 1)) : target;
+        this.asked = position - this.short;
+        return { kind: "park", position };
     }
 }
 

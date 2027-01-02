@@ -99,6 +99,7 @@ class FakePlayer implements RemotePlaybackPort {
 /** A player with a clock of its own, which takes 0.65 s to park and needs 0.33 s of notice. */
 class PacedPlayer extends FakePlayer {
     lateness = 0;
+    lead = 0.33;
     aimed: RemoteAimed | undefined;
     readonly parks: number[] = [];
     readonly starts: { readonly at: number; readonly position: number }[] = [];
@@ -121,7 +122,7 @@ class PacedPlayer extends FakePlayer {
     override remoteState(): RemotePlaybackState | undefined {
         return this.state && { ...this.state, positionSeconds: this.position, ...(this.rollsFrom === undefined && !this.state.paused ? { held: true as const } : {}) };
     }
-    override remoteScreen(): RemoteScreen { return { position: this.position, isRolling: this.rollsFrom !== undefined, isReady: this.seconds >= this.readyAt, lead: 0.33 }; }
+    override remoteScreen(): RemoteScreen { return { position: this.position, isRolling: this.rollsFrom !== undefined, isReady: this.seconds >= this.readyAt, lead: this.lead }; }
     override remoteAimed(): RemoteAimed | undefined { return this.aimed; }
     override remoteControl(name: RemoteControlName, position?: number): Promise<RemoteControlOutcome> {
         if (name === "pause") { this.stand(); this.state = { ...this.state!, paused: true }; }
@@ -1175,26 +1176,29 @@ test("the lead that passes to a TV on hold does not end its wait for the phone",
     h.destroy();
 });
 
-test("a group's Play starts the same frame as the others at the moment it names", async () => {
-    let commands: readonly RemoteCommand[] = [], playsFrom: number | undefined;
-    const h: Rig = rig({ roundTripMs: 40, answerAtOnce: together(() => h, { paused: () => playsFrom === undefined, position: now => playsFrom === undefined ? 200 : 200 + Math.max(0, now - playsFrom), commands: () => h.responses.length > 0 ? [] : commands }) });
-    // It stopped 30 ms further along than the phone.
-    const player = new PacedPlayer(h.clock, 200.03, false);
-    player.state = { ...PLAYING, paused: true };
-    h.remote.attachPlayer(player);
-    h.remote.setVisible(true);
-    await h.clock.advance(2_000);
-    playsFrom = h.clock.now() / 1000 + 0.6;
-    commands = [{ ...command("play", "play", "go"), sessionId: "session-1", position: 200, executeAtMs: playsFrom * 1000 }];
-    player.state = { ...player.state, subtitleTrackId: "file:1:subtitle:1" };
-    player.emit();
-    await h.clock.advance(3_000);
-    assert.equal(player.starts.length, 1);
-    within(player.starts[0]!.at, playsFrom + 0.03, 0.002);
-    assert.deepEqual(player.parks, []);
-    within(player.position, 200 + player.seconds - playsFrom, 0.002);
-    assert.deepEqual(h.responses.map(response => response.result), ["applied"]);
-    h.destroy();
+test("a group's Play starts the same frame as the others at the moment it names, also when Play takes long here", async () => {
+    for (const lead of [0.33, 0.63]) {
+        let commands: readonly RemoteCommand[] = [], playsFrom: number | undefined;
+        const h: Rig = rig({ roundTripMs: 40, answerAtOnce: together(() => h, { paused: () => playsFrom === undefined, position: now => playsFrom === undefined ? 200 : 200 + Math.max(0, now - playsFrom), commands: () => h.responses.length > 0 ? [] : commands }) });
+        // It stopped 30 ms further along than the phone.
+        const player = new PacedPlayer(h.clock, 200.03, false);
+        player.lead = lead;
+        player.state = { ...PLAYING, paused: true };
+        h.remote.attachPlayer(player);
+        h.remote.setVisible(true);
+        await h.clock.advance(2_000);
+        playsFrom = h.clock.now() / 1000 + 0.9;
+        commands = [{ ...command("play", "play", "go"), sessionId: "session-1", position: 200, executeAtMs: playsFrom * 1000 }];
+        player.state = { ...player.state, subtitleTrackId: "file:1:subtitle:1" };
+        player.emit();
+        await h.clock.advance(3_000);
+        assert.equal(player.starts.length, 1);
+        within(player.starts[0]!.at, playsFrom + 0.03, 0.002);
+        assert.deepEqual(player.parks, []);
+        within(player.position, 200 + player.seconds - playsFrom, 0.002);
+        assert.deepEqual(h.responses.map(response => response.result), ["applied"]);
+        h.destroy();
+    }
 });
 
 test("a TV does not seek for a leader it cannot or need not match", async () => {

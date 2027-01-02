@@ -91,7 +91,7 @@ const SILENT_MS = 15_000;
 /** A joining screen waits this long for the others to show up, and this long for them to get here. */
 const LONGEST_ALONE_SECONDS = 1.5;
 const LONGEST_CUE_SECONDS = 10;
-/** A timed start is handed to the player this long beforehand. */
+/** A timed start is handed to the player this long beforehand, or sooner if Play takes longer here. */
 const PLAY_EARLY_MS = 350;
 const SETUP_KEY = "auger.remote.setupTime";
 /** The server expects a leader that loads to report this often. A stalled player redraws nothing by itself. */
@@ -147,6 +147,7 @@ export class RemoteDevices {
     private serverOffsetMs = 0;
     private serverClock = new RemoteClock();
     private receivedAt = 0;
+    private measures = false;
     private briskUntil = 0;
     private pollAbort: AbortController | undefined;
     private pollWaits = false;
@@ -387,7 +388,7 @@ export class RemoteDevices {
             name: this.name,
             platform: REMOTE_PLATFORM,
             revision: this.snapshot?.revision ?? 0,
-            wait_ms: this.snapshot === undefined || this.wakeQueued || this.isBrisk ? 0 : this.isTogether ? GROUP_WAIT_MS : WAIT_MS,
+            wait_ms: this.snapshot === undefined || this.wakeQueued || this.measures || this.isBrisk ? 0 : this.isTogether ? GROUP_WAIT_MS : WAIT_MS,
             features: [],
         };
         if (state !== undefined) {
@@ -475,15 +476,17 @@ export class RemoteDevices {
     /** `sentAt`: when it was asked for, if the server answered at once. */
     private accept(snapshot: RemoteSnapshot, pollRevision?: number, sentAt?: number): void {
         const current = this.snapshot;
+        const now = this.clock.now();
+        if (sentAt !== undefined) this.serverClock.record(sentAt / 1000, snapshot.serverMs / 1000, now / 1000);
         // Only a poll of the latest revision can detect a server restore. Older replies can race an operation.
         if (current && snapshot.revision < current.revision && pollRevision !== current.revision) return;
         if (current !== undefined && snapshot.revision === current.revision && snapshot.serverMs < current.serverMs) return;
         this.snapshot = snapshot;
-        const now = this.receivedAt = this.clock.now();
-        if (sentAt !== undefined) this.serverClock.record(sentAt / 1000, snapshot.serverMs / 1000, now / 1000);
-        // A held answer was late by its way back at most. Further off, the server's clock was set since.
+        this.receivedAt = now;
         const offset = snapshot.serverMs - now, known = this.serverClock.offset * 1000;
-        this.serverOffsetMs = this.serverClock.isKnown && Math.abs(offset - known) < 1_000 ? known : offset;
+        this.serverOffsetMs = this.serverClock.isKnown ? known : offset;
+        // This answer was late, or the server's clock was set since. Only a request that is answered at once can tell.
+        this.measures = sentAt === undefined && this.serverClock.isKnown && Math.abs(offset - known) > 1_000;
         this.syncGroup(snapshot);
         this.trackLeader(snapshot);
         for (const [id, state] of this.commands) {
@@ -579,7 +582,7 @@ export class RemoteDevices {
         if (this.cue !== undefined) return this.keepCue(this.cue, player);
         const leader = this.leader(), state = this.reportableState();
         if (leader === undefined || state === undefined) return undefined;
-        if (this.clock.now() - this.receivedAt > SILENT_MS) return REST_MS;
+        if (!this.serverClock.isKnown || this.clock.now() - this.receivedAt > SILENT_MS) return REST_MS;
         // A Pause for the group comes as a command. A leader that stands still without one leaves this screen to play on.
         const leads = snapshot.devices.some(device => device.id === snapshot.selfId && device.leader);
         if (!leader.paused && (!leads || this.line.isSteady)) player.keepHold();
@@ -872,7 +875,7 @@ export class RemoteDevices {
         if (command.sessionId === undefined || current?.sessionId !== command.sessionId || current.hidden || current.watchParty || current.extra) return this.respond(state, "failed");
         if (command.action === "seek" && command.position === undefined) return this.respond(state, "failed");
         const startsTogether = command.action === "play" && command.position !== undefined && command.executeAtMs !== undefined && this.isTogether && this.serverClock.isKnown;
-        if (!await this.isDue(state, signal, startsTogether ? PLAY_EARLY_MS : 0)) return;
+        if (!await this.isDue(state, signal, startsTogether ? Math.max(PLAY_EARLY_MS, (this.player?.remoteScreen()?.lead ?? 0) * 1000 + SOON_MS) : 0)) return;
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         // A seek here, such as the one that catches up with the group, takes longer than the server's half second of notice.
         if (this.player?.remoteState()?.busy === true) await this.untilFree(state, signal);

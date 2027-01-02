@@ -8,7 +8,7 @@ const LEAD = 0.33;
 const near = (actual: number, expected: number, message?: string): void => assert.ok(Math.abs(actual - expected) < 0.001, `${message ?? ""} ${actual} is not ${expected}`);
 
 /** A step every 60 ms and a report every 240 ms. */
-function follow(player: { position: number; lateness?: number; load?: number; following?: RemoteFollowing }, leader: (now: number) => number, seconds: number, duration = 5_000) {
+function follow(player: { position: number; lateness?: number; load?: number; lands?: (target: number, from: number) => number; following?: RemoteFollowing }, leader: (now: number) => number, seconds: number, duration = 5_000) {
     const following = player.following ?? new RemoteFollowing(), line = new RemoteLine();
     if (!player.following) following.cued();
     const starts: number[] = [], parks: { readonly at: number; readonly position: number }[] = [];
@@ -31,7 +31,7 @@ function follow(player: { position: number; lateness?: number; load?: number; fo
             startsAt = step.when;
             starts.push(position);
         } else if (step.kind === "park") {
-            position = step.position;
+            position = player.lands?.(step.position, at()) ?? step.position;
             offset = undefined;
             readyAt = now + (player.load ?? 0.65);
             parks.push({ at: now - START, position });
@@ -39,6 +39,25 @@ function follow(player: { position: number; lateness?: number; load?: number; fo
     }
     return { drift: leader(now) - at(), starts, parks };
 }
+
+test("a seek that lands short is aimed further the next time", () => {
+    const result = follow({ position: 100, lands: target => target - 1 }, now => now + 100.4 - START, 60);
+    assert.equal(result.parks.length, 2);
+    // It landed after 0.66 s, so the next one is given 0.68.
+    near(result.parks[1]!.position - result.parks[1]!.at - 100.4, 0.68 + LEAD + 0.15);
+    near(result.drift, 0);
+});
+
+test("a TV whose seeks go nowhere plays on instead of standing still", () => {
+    const result = follow({ position: 100, lands: (_target, from) => from }, now => now + 103 - START, 60);
+    assert.ok(result.starts.length >= 2, `${result.starts.length} starts`);
+    // Three seeks, a start, then eight seconds or more of film before the next one.
+    assert.ok(result.parks[3]!.at - result.parks[2]!.at > 8, `${result.parks[3]!.at - result.parks[2]!.at} s`);
+});
+
+test("a title of unknown length is kept in step", () => {
+    assert.equal(follow({ position: 100 }, now => now + 100.4 - START, 60, 0).parks.length, 1);
+});
 
 test("a TV stays within 50 ms of its leader after one correction", () => {
     for (const [lateness, seeks] of [[0, 1], [0.03, 1], [0.08, 3]] as const) {

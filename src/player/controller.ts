@@ -526,6 +526,7 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
 const OUTPUT_DELAY_SECONDS = 0.3;
 /** A seek ends before its frame is there. AetherPlaybackController+Sync.swift:175. */
 const STILL_MS = 350;
+const PLAY_DELAY_KEY = "auger.remote.playDelay";
 
 /** Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not. */
 function mayHoldStream(error: unknown): boolean {
@@ -584,6 +585,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
 
     constructor(deps: PlaybackDeps) {
         this.deps = deps;
+        const delay = Number(deps.publicStorage?.getItem(PLAY_DELAY_KEY));
+        if (delay > 0 && delay <= 1) this.playDelaySeconds = delay;
         this.ownsFlusher = deps.settingsFlusher === undefined;
         this.readStillWatchingThreshold = deps.stillWatchingThreshold ?? (() => DEFAULT_STILL_WATCHING_THRESHOLD);
         this.sleepTimer = deps.channel?.sleepTimer ?? new AudiobookSleepTimer(deps.clock, () => this.sleepTimerDidExpire(), () => {
@@ -812,8 +815,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private remoteAttempt: Attempt | undefined;
-    /** From Play to the first frame that moves. Each start together teaches it. */
-    private playDelaySeconds = 0.25;
+    /**
+     * From Play to a frame the viewer sees move: Apple's first guess (AetherPlaybackController.swift:140) on a clock that runs ahead
+     * of the picture. Each start together teaches it, and the next launch goes on from there.
+     */
+    private playDelaySeconds = 0.25 + OUTPUT_DELAY_SECONDS;
 
     setGroupTransport(group: GroupTransport | undefined, failed = false): void {
         const previous = this.group;
@@ -949,7 +955,9 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 if (this.active() !== attempt || this.remoteScreen()?.isRolling !== true) return;
                 // What Play was early by is delay it did not need.
                 const early = this.positionNow(attempt) - seconds() - (position - when);
-                if (Math.abs(early) < 0.5) this.playDelaySeconds = Math.min(1, Math.max(0, delay - early));
+                if (Math.abs(early) >= 0.5) return;
+                this.playDelaySeconds = Math.min(1, Math.max(0, delay - early));
+                this.deps.publicStorage?.setItem(PLAY_DELAY_KEY, String(this.playDelaySeconds));
             }, (when - seconds() + 0.35) * 1000);
         }, Math.max(0, delaySeconds - delay) * 1000);
     }
@@ -1594,7 +1602,6 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const transport = this.transport.generation;
         attempt.seekTarget = target;
         const pendingRecapSkip = attempt.pendingRecapSkip;
-        const wasHeld = attempt.hold !== undefined;
         let syncOutcome: boolean | undefined;
         let seekPromise: Promise<void> | undefined;
         const settled = (moved: boolean): void => {
@@ -1649,7 +1656,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 }
             }
             // A hold that ended during this seek.
-            if (wasHeld && !attempt.paused && attempt.hold === undefined && !attempt.hidden && !attempt.restoring && this.deps.avplay.getState() === "PAUSED") {
+            if (!attempt.paused && attempt.hold === undefined && !attempt.hidden && !attempt.restoring && this.deps.avplay.getState() === "PAUSED") {
                 try { this.deps.avplay.play(); } catch { attempt.paused = true; }
             }
             if (moved) {
@@ -4488,7 +4495,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         try {
             const seconds = this.deps.avplay.getCurrentTime() / 1000 + attempt.plan.timeline.timelineOffsetSeconds;
             // Anything further off than a missed callback or two is a load or a seek, whose own position counts.
-            return Math.abs(seconds - attempt.sourceSeconds) < 2 ? seconds : undefined;
+            // A parked screen has waited for its frame, so its clock counts also where the seek landed elsewhere.
+            return Math.abs(seconds - attempt.sourceSeconds) < (attempt.hold && this.transport.seeking === undefined ? 15 : 2) ? seconds : undefined;
         } catch {
             return undefined;
         }
