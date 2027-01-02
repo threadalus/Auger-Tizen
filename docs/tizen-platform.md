@@ -12,12 +12,33 @@ Hardware, AVPlay, Chromium 108, and Samsung remote facts that cannot be inferred
 - **Subtitle limitations:** AVPlay has no general font/color/background styling API, `setExternalSubtitlePath` needs local filesystem write privileges, `setSelectTrack("TEXT", i)` selects only one track (so secondary subtitles work only when the app draws the primary), and S95C ignores `setSubtitlePosition` on AVPlay-drawn text (#538), so `original_http` sets `embedded_text: false`. Samsung TVs expose no OS caption-appearance API.
 - **Playback speed and aspect:** `setSpeed` accepts integer rates only (`1×`, `2×`) on `http_progressive` (unsupported on HLS); Watch Party therefore keeps `CORRECTS_BY_RATE = false`. `Fill` aspect is omitted because `PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO` does not match Apple TV's crop-to-fill.
 - **Lifecycle and duration:** `restoreAsync` is invalid in `READY` (resume prepared pipelines via `play`/`pause` and pass `bPrepare=false` to avoid blocking/black frames). `setSelectTrack` requires `PLAYING` for `AUDIO` and accepts `PLAYING` or `PAUSED` for `TEXT`. AVPlay can play slightly past `plan.durationSeconds`, so Up Next keeps the end window open past reported duration.
+- **Stills from the playing video (not yet tested on a TV):** Samsung's [AVPlay reference](https://developer.samsung.com/smarttv/develop/api-references/samsung-product-api-references/avplay-api.html), read on 2 January 2027, has no call, callback or property that returns a picture or buffered video. `onbufferingprogress` gives a percentage, `setVideoStillMode` only freezes the screen and `setVideoRoi` is for signage. Seek previews therefore use only the Server's pictures. [This TV test](#avplay-stills-test) decides whether that is a Tizen limit.
 - **Stats and telemetry (21 Nov S95C / AVPlay 7.0 probe, #556):** `getStreamingProperty("CURRENT_BANDWIDTH")` returned positive bps on Direct Play MKV; `AVAILABLE_BITRATE` and `extra_info` `Bit_rate` stayed `"0"`. `getCodecInfo()` / `getVideoSize()` require Tizen 10.0. Tizen 9.0 exposes no buffered-end, byte-count, dropped-frame, or A/V sync getters — omit unavailable Stats rows rather than estimating them.
 - **Video plane compositing:** AVPlay renders beneath the web layer, so CSS `backdrop-filter` cannot blur underlying video.
 - **HDR and codecs:** `webapis.avinfo.isHdrTvSupport()` returns one unprivileged boolean (no HDR10+/HLG/Dolby Vision discrimination); Samsung TVs lack Dolby Vision; UHD H.264 caps at Level 5.1 (4K30); AVPlay lacks dynamic-range management (`client_managed_dynamic_range_v1` stays unset); Tizen 7.0+ lacks TrueHD and DTS. Empirical S95C check (#985): `QCQS95` (`23_PTM_QD_T09`, listed in Samsung's spec table as `23TV_PREMIUM3` HEVC Main only) direct-plays 10-bit HEVC cleanly, contradicting Samsung's published table; keep `bit_depths: [8, 10]` unless a specific model fails on hardware.
 - **AVPlay-excluded settings rationale:** Seek Cache (`PREBUFFER_MODE` is start-only and `seekTo` flushes), Buffer Ahead (`setBufferingParam` is IDLE-only ≥4 s), Deinterlacing (`ScanType` is read-only), Lossless/Atmos/DTS:X (`tvaudiocontrol.getOutputMode()` cannot attest lossless sink, no TrueHD/DTS), Dolby Vision (unsupported hardware).
 - **Theme music handoff:** AVPlay is single-instance (video-owned), so Details theme music uses `<audio>` and must `pause()`, clear `src`, and `load()` before AVPlay opens to release the hardware audio decoder (S95C verified for mp3 only, muted; other codecs unverified).
 - **Background services / MSE rejected (#314):** Tizen kills `<tizen:service>` after 5 min and crashes playback on TVs without service support; `hls.js` rejects E-AC-3 in MPEG-TS and `default-src *` excludes `blob:` under CSP Level 3.
+
+### AVPlay stills test
+
+Not run yet. It takes about five minutes on a development-mode TV.
+
+1. Open Auger with the Web Inspector attached. Play a film that direct plays and wait for the picture.
+2. Run this in the console and keep the output:
+
+   ```js
+   const names = o => { const all = new Set(); for (; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) Object.getOwnPropertyNames(o).forEach(n => all.add(n)); return [...all]; };
+   const context = Object.assign(document.createElement("canvas"), { width: 320, height: 180 }).getContext("2d");
+   const draw = node => { try { context.drawImage(node, 0, 0, 320, 180); return [...context.getImageData(160, 90, 1, 1).data].join(); } catch (error) { return error.name + ": " + error.message; } };
+   JSON.stringify({
+     firmware: webapis.productinfo.getFirmware(), avplay: webapis.avplay.getVersion(), state: webapis.avplay.getState(),
+     players: names(webapis.avplay), pictures: names(webapis.avplay).concat(names(webapis)).filter(n => /captur|frame|thumb|snap|shot|image|buffer/i.test(n)),
+     object: [...document.querySelectorAll('object[type="application/avplayer"]')].map(draw), videos: document.querySelectorAll("video").length,
+   }, null, 1);
+   ```
+3. It is a Tizen limit if `pictures` lists only `setBufferingParam` and `setTimeoutForBuffering`, and every `object` entry is a `TypeError` or `0,0,0,0`. Any other name, or a colour, means stills may be possible: try that call before recording a limit.
+4. Record the model, firmware, date and output here. Then add a `Tizen limit` row that links to this section to the [differences table](parity-decisions.md#differences-from-apple-tv).
 
 ## Current web app limits
 

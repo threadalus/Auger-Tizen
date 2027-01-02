@@ -1,4 +1,5 @@
 import { decodePlayerChapters } from "./chapters.ts";
+import { hasTrickplay } from "./trickplay.ts";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences } from "./preplaySubtitles.ts";
 import { boolean, integer, instant, nonEmptyString, object, optionalString, string, WireError } from "./wire.ts";
 
@@ -348,7 +349,7 @@ export function decodeChannelFile(value: unknown, contentId: string, fileId: str
     let chapters;
     try { chapters = decodePlayerChapters(value, fileId); }
     catch { /* A bad chapter must not discard the file's subtitle preferences. */ }
-    return { fileId, preferences, subtitleTracks, episode, chapters };
+    return { fileId, preferences, subtitleTracks, episode, chapters, trickplay: hasTrickplay(value, fileId) };
 }
 
 export type ChannelFile = ReturnType<typeof decodeChannelFile>;

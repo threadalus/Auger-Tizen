@@ -9,11 +9,13 @@ import type { AVPlay } from "./avplay.ts";
 import { DISPLAY_MODES, videoOptions, type PlayerAspect } from "./playerHUD.ts";
 import type { PlayerChapter } from "../contracts/v2/chapters.ts";
 
-export type ChannelInfo = Pick<ChannelFile, "episode" | "chapters">;
+export type ChannelInfo = Pick<ChannelFile, "episode" | "chapters" | "trickplay">;
 
 export class HUDState {
     chapters: readonly PlayerChapter[] = [];
     chapterState: "loading" | "ready" | "failed" = "loading";
+    /** The server made seek previews for the file these chapters belong to. */
+    trickplay = false;
     speed: number | undefined = 1;
     aspect: PlayerAspect | undefined = "Fit";
     message = "";
@@ -35,12 +37,13 @@ export class HUDState {
 
     channelInfo(fileId: string): ChannelInfo | undefined {
         if (this.fileId !== fileId || this.chapterState === "loading") return undefined;
-        return { episode: this.channelEpisode, chapters: this.chapterState === "ready" ? this.chapters : undefined };
+        return { episode: this.channelEpisode, trickplay: this.trickplay, chapters: this.chapterState === "ready" ? this.chapters : undefined };
     }
 
     seedChannelFile(fileId: string, file: ChannelInfo | undefined): void {
         this.channelEpisode = file?.episode;
         this.fileId = fileId;
+        this.trickplay = file?.trickplay ?? false;
         this.chapters = file?.chapters ?? [];
         this.chapterState = file?.chapters ? "ready" : "failed";
     }
@@ -70,15 +73,17 @@ export class HUDState {
         const previous = this.chapters;
         if (!renew) {
             this.chapters = [];
+            this.trickplay = false;
             this.chapterState = "loading";
         }
-        void session.call({ ...watchChapters(contentId, fileId), signal, profileScoped: true }).then(chapters => {
+        void session.call({ ...watchChapters(contentId, fileId), signal, profileScoped: true }).then(({ chapters, trickplay }) => {
             if (signal.aborted || generation !== this.generation) return;
             this.renewing = false;
             // A chapter_thumbnail_ready event can carry a newer address than the response.
             if (renew && previous !== this.chapters) return;
             this.picturesReadAt = this.clock.now();
             this.chapters = chapters;
+            this.trickplay = trickplay;
             this.chapterState = "ready";
             changed();
         }, () => {

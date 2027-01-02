@@ -70,7 +70,7 @@ async function ensureSprites(): Promise<void> {
     await page.close();
 }
 
-async function open(timelineOffset = 0, intervals?: { backward: number; forward: number }, episode = false) {
+async function open(timelineOffset = 0, intervals?: { backward: number; forward: number }, episode = false, images: { prepare?: (previews: FakeTrickplay) => void; hold?: Promise<void>; status?: number; offline?: boolean } = {}) {
     await ensureSprites();
     const context = await browser.newContext({ viewport: { width: 1920, height: 1080 },
         ...(CAPTURE === undefined ? {} : { recordVideo: { dir: join(CAPTURE, "journeys"), size: { width: 1920, height: 1080 } } }) });
@@ -84,26 +84,23 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
         settings.profile().set(SEEK_FORWARD_KEY, intervals.forward);
     }
     const previews = new FakeTrickplay(fake, clock);
+    images.prepare?.(previews);
     fake.script("/playback/capabilities", { status: 200, body: { ...fixture("playback_capability_available"), features: ["trickplay_v1"] } });
     playback.next.push({ timeline: { source_start_seconds: 1225, player_start_seconds: 1225 - timelineOffset, timeline_offset_seconds: timelineOffset },
         availableQualities: [{ label: "720p", bitrate_kbps: 4000, preserves_source: false }] });
     const sheets: { url: string; headers: Record<string, string> }[] = [];
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    let sheetStatus = 200;
-    let offline = false;
-    let holdImage: (() => Promise<void>) | undefined;
+    const sheetStatus = images.status ?? 200;
     await page.route("**/*", async (route) => {
         const request = route.request();
         const url = new URL(request.url());
         if (url.pathname.endsWith(".jpg")) {
             sheets.push({ url: request.url(), headers: await request.allHeaders() });
-            const hold = holdImage;
-            holdImage = undefined;
-            if (hold !== undefined) await hold();
-            if (offline) { await route.abort("internetdisconnected"); return; }
+            await images.hold;
+            if (images.offline) { await route.abort("internetdisconnected"); return; }
             const index = Number(/\/(\d+)\.9913\.jpg$/.exec(url.pathname)?.[1] ?? "1");
-            await route.fulfill({ status: sheetStatus, contentType: sheetStatus === 200 ? "image/jpeg" : "application/problem+json",
+            await route.fulfill({ status: sheetStatus, headers: { "Content-Type": sheetStatus === 200 ? "image/jpeg" : "application/problem+json", "Cache-Control": "no-store" },
                 body: sheetStatus === 200 ? (sprites.get(index) ?? sprites.get(1) ?? Buffer.alloc(0)) : JSON.stringify({ status: sheetStatus, title: "Synthetic signed image unavailable" }) }).catch(() => undefined);
             return;
         }
@@ -139,8 +136,8 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
     if (BASELINE === undefined) await remote(page, 38);
     assert.equal(await focus(page), "position");
     return { page, fake, playback, previews, sheets, errors,
-        status(value: number) { sheetStatus = value; }, offline() { offline = true; },
-        holdImage(fn: () => Promise<void>) { holdImage = fn; },
+        /** Sheet numbers in the order the page asked for them. */
+        order: () => sheets.map(sheet => Number(/\/(\d+)\.9913\.jpg/.exec(sheet.url)?.[1])),
         async close() { await page.evaluate(() => window.trickplay.destroy()); await context.close(); } };
 }
 
@@ -151,6 +148,33 @@ const remote = (page: Page, ...keys: number[]): Promise<void> => page.evaluate(c
         target.dispatchEvent(new KeyboardEvent("keyup", { keyCode, bubbles: true, cancelable: true }));
     }
 }, keys);
+async function until(check: () => boolean, what: string): Promise<void> {
+    for (const end = performance.now() + 5000; !check();) {
+        if (performance.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await new Promise(resolve => setTimeout(resolve, 5));
+    }
+}
+/** Which synthetic frame is drawn, read from its colour; a picture cut across two frames matches neither. */
+async function shown(page: Page): Promise<number | undefined> {
+    const colors = await page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>(".player-thumbnail:not([hidden]) canvas");
+        // Clear of the text, near the bottom and the top of the picture.
+        return canvas && [[300, 174], [300, 8]].map(([x, y]) => [...canvas.getContext("2d")!.getImageData(x!, y!, 1, 1).data.slice(0, 3)]);
+    });
+    if (!colors) return undefined;
+    const near = (index: number): boolean => {
+        const hue = (index * 29) % 360 / 60;
+        const chroma = .45 * .48, low = .24 - chroma / 2;
+        const rgb = [0, 4, 2].map(shift => 255 * (low + chroma * Math.min(1, Math.max(0, Math.abs((hue + shift) % 6 - 3) - 1))));
+        return colors.every(color => color.every((value, channel) => Math.abs(value - rgb[channel]!) < 8));
+    };
+    const position = await page.locator(".player-thumbnail-time").innerText();
+    const expected = Math.floor(position.split(":").reduce((total, part) => total * 60 + Number(part), 0) / 10);
+    return [expected, ...Array.from({ length: 200 }, (_, index) => index)].find(near);
+}
+async function shows(page: Page, index: number): Promise<void> {
+    for (const end = performance.now() + 5000; await shown(page) !== index;) if (performance.now() > end) assert.equal(await shown(page), index);
+}
 const focus = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
 const capture = async (page: Page, name: string): Promise<void> => { if (CAPTURE !== undefined) await page.screenshot({ path: join(CAPTURE, `${name}.png`), animations: "disabled" }); };
 
@@ -161,12 +185,11 @@ test("15/45 previews select thumbnails by resulting source time, independently o
         if (BASELINE === undefined) await remote(r.page, 13);
         await remote(r.page, 37);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:10/);
-        await r.page.locator(".player-thumbnail:not([hidden]) img").waitFor();
+        await shows(r.page, 121);
         assert.equal(await r.page.locator(".player-thumbnail-time").innerText(), "20:10");
-        assert.equal(await r.page.locator(".player-thumbnail img").evaluate(image => (image as HTMLElement).style.left), "-320px");
         await remote(r.page, 39);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:55/);
-        await r.page.waitForFunction(() => (document.querySelector(".player-thumbnail img") as HTMLElement | null)?.style.left === "-1600px");
+        await shows(r.page, 125);
         await remote(r.page, 10009);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:25/);
         assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
@@ -174,7 +197,7 @@ test("15/45 previews select thumbnails by resulting source time, independently o
     } finally { await r.close(); }
 });
 
-test("matched native-size seek journey: active JPEG, failure fallback and cancel", async () => {
+test("matched native-size seek journey: active JPEG, cancel and commit", async () => {
     const r = await open();
     try {
         await capture(r.page, "01-playing");
@@ -183,22 +206,11 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         assert.equal(await focus(r.page), "position");
         assert.match(await r.page.locator(".player-time").innerText(), /^20:35/);
         if (BASELINE === undefined) {
-            await r.page.locator(".player-thumbnail:not([hidden]) img").waitFor();
-            const geometry = await r.page.locator(".player-thumbnail img").evaluate((image) => {
-                if (!(image instanceof HTMLImageElement)) throw new Error("Missing image");
-                const frame = image.parentElement;
-                return { natural: [image.naturalWidth, image.naturalHeight], left: image.style.left, top: image.style.top, crop: frame instanceof HTMLElement ? frame.style.height : "", frame: frame?.getBoundingClientRect().toJSON(), focus: image.tabIndex };
-            });
-            assert.deepEqual(geometry.natural, [3000, 1260]);
-            assert.equal(geometry.left, "-960px");
-            assert.equal(geometry.top, "-268.8px");
-            assert.equal(geometry.frame?.width, 320);
-            // `scrubPreviewCard` frames the still at 320×180. The sheet is still scaled to that width.
-            assert.equal(geometry.crop, "180px");
-            assert.ok(geometry.frame !== undefined && Math.abs(geometry.frame.height - 180) < 0.1);
-            assert.ok(geometry.frame !== undefined && geometry.frame.y >= 0 && geometry.frame.bottom < 1080);
-            assert.equal(geometry.focus, -1);
-            assert.equal(r.sheets.length, 1);
+            // `scrubPreviewCard` fills a 320x180 frame and keeps the middle, so no neighbour shows beside a wide film's 300x126 picture.
+            await shows(r.page, 123);
+            const frame = await r.page.locator(".player-thumbnail canvas").boundingBox();
+            assert.deepEqual([frame?.width, frame?.height], [320, 180]);
+            assert.ok(frame !== null && frame.y >= 0 && frame.y + frame.height < 1080);
         }
         await capture(r.page, "02-active-preview");
         await remote(r.page, 10009);
@@ -209,20 +221,8 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         await capture(r.page, "03-cancel");
         // A stream's first reading cannot fall behind its start, so the earlier position comes second.
         await r.page.evaluate(() => { window.trickplay.avplay.tick(1225000); window.trickplay.avplay.tick(985000); });
-        r.status(403);
-        const failed = BASELINE === undefined ? r.page.waitForResponse((response) => response.url().includes("sig=synthetic-2") && response.status() === 403) : Promise.resolve();
-        // Let only the final target request the failing sheet. A response between presses could renew it twice.
-        if (BASELINE === undefined) await remote(r.page, 13, 39);
-        else await remote(r.page, 39);
-        await failed.catch((error: unknown) => { throw new Error(`Synthetic failure journey: ${JSON.stringify({ sheets: r.sheets.map((sheet) => sheet.url), manifestReads: r.previews.manifestReads, watchReads: r.previews.watchReads })}: ${String(error)}`); });
-        if (BASELINE === undefined) {
-            await r.page.waitForFunction(() => document.querySelector(".player-thumbnail img") === null);
-            assert.equal(r.previews.manifestReads, 2);
-        }
-        await capture(r.page, "04-request-failure");
+        await remote(r.page, ...(BASELINE === undefined ? [13, 39] : [39]));
         assert.match(await r.page.locator(".player-time").innerText(), /^16:35/);
-        assert.equal(await focus(r.page), "position");
-        assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
         await remote(r.page, 13);
         // Old focus was "player". A committed seek leaves the scrubber focused.
         assert.equal(await focus(r.page), "position");
@@ -233,34 +233,30 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
     } finally { await r.close(); }
 });
 
-test("focus navigation never requests previews; one sheet is reused and carries only opaque signed authorization", { skip: BASELINE !== undefined }, async () => {
-    const r = await open();
-    try {
-        // Old Up entered the transport. Down does that now, so the arrows move between buttons.
-        await remote(r.page, 40);
-        await remote(r.page, 39);
-        await remote(r.page, 39);
-        await remote(r.page, 37);
-        assert.equal(r.previews.watchReads, 2, "only the start reads (chapter metadata and the subtitle policy); focus makes no request");
-        assert.equal(r.sheets.length, 0);
-        await remote(r.page, 10009);
-        const raw = r.previews.manifest();
+test("every sheet loads once the picture is up, carries only opaque signed authorization, and no press asks for more", { skip: BASELINE !== undefined }, async () => {
+    const opaque = "https://storage.example.test:8443/10.9913.jpg?exp=1&sig=a%2Fb%2B%3D";
+    const r = await open(0, undefined, false, { prepare(previews) {
+        const raw = previews.manifest();
         assert.ok(Array.isArray(raw.sheets));
-        const opaque = "https://storage.example.test:8443/1.9913.jpg?exp=1&sig=a%2Fb%2B%3D";
-        raw.sheets[1] = { index: 1, url: opaque };
-        r.previews.manifests.push({ status: 200, body: raw });
-        await remote(r.page, 38);
-        await remote(r.page, 38);
+        raw.sheets[10] = { index: 10, url: opaque };
+        previews.manifests.push({ status: 200, body: raw });
+    } });
+    try {
+        await until(() => r.sheets.length === 11, "every sheet");
+        assert.equal(r.previews.watchReads, 2, "the chapter read and the subtitle policy; previews add none");
         await remote(r.page, 13);
-        await remote(r.page, 39);
-        await r.page.locator(".player-thumbnail:not([hidden])").waitFor();
-        await remote(r.page, 39);
-        await r.page.locator(".player-thumbnail:not([hidden])").waitFor();
-        assert.equal(r.sheets.length, 1, "same-sheet target reuses the decoded image");
-        const request = r.sheets[0];
+        await remote(r.page, 37);
+        await shows(r.page, 121);
+        // Across a sheet boundary and back.
+        for (let press = 0; press < 30; press++) await remote(r.page, 37);
+        await shows(r.page, 91);
+        for (let press = 0; press < 30; press++) await remote(r.page, 39);
+        await shows(r.page, 121);
+        assert.equal(r.sheets.length, 11, "the page's own copy draws every press");
+        assert.equal(r.previews.manifestReads, 1);
+        const request = r.sheets.find(sheet => sheet.url === opaque);
         assert.ok(request !== undefined);
-        assert.equal(request.url, opaque);
-        for (const key of ["authorization", "x-profile-id", "x-profile-token", "x-silo-device-id", "referer", "cookie"]) assert.equal(request.headers[key], undefined, key);
+        for (const sheet of r.sheets) for (const key of ["authorization", "x-profile-id", "x-profile-token", "x-silo-device-id", "referer", "cookie"]) assert.equal(sheet.headers[key], undefined, key);
         assert.equal(new URL(request.url).searchParams.has("token"), false);
         assert.equal(await focus(r.page), "position");
         assert.equal(await r.page.locator(".player-thumbnail").getAttribute("aria-hidden"), "true");
@@ -268,17 +264,41 @@ test("focus navigation never requests previews; one sheet is reused and carries 
     } finally { await r.close(); }
 });
 
+function held(): { promise: Promise<void>; release(): void } {
+    let release = (): void => undefined;
+    return { promise: new Promise<void>((resolve) => { release = resolve; }), release: () => release() };
+}
+
+test("quick presses share the sheet already on its way", { skip: BASELINE !== undefined }, async () => {
+    const hold = held();
+    const cancelled: string[] = [];
+    const r = await open(0, undefined, false, { hold: hold.promise });
+    try {
+        r.page.on("requestfailed", request => cancelled.push(request.url()));
+        await until(() => r.sheets.length === 1, "the first sheet");
+        await remote(r.page, 13);
+        for (let press = 0; press < 5; press++) await remote(r.page, 39);
+        await until(() => r.sheets.length === 2, "the pressed sheet");
+        hold.release();
+        await shows(r.page, 127);
+        await until(() => r.sheets.length === 11, "every sheet");
+        assert.deepEqual(r.order(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert.deepEqual(cancelled, []);
+        assert.match(await r.page.locator(".player-time").innerText(), /^21:15/);
+        assert.deepEqual(r.errors, []);
+    } finally { hold.release(); await r.close(); }
+});
+
 for (const end of ["back", "commit", "profile", "background", "file", "quality", "media", "destroy"] as const) {
     test(`pending image cannot appear after ${end}`, { skip: BASELINE !== undefined }, async () => {
-        const r = await open();
-        let release = (): void => undefined;
-        const held = new Promise<void>((resolve) => { release = resolve; });
+        const hold = held();
+        const r = await open(0, undefined, false, { hold: hold.promise });
         try {
-            r.holdImage(() => held);
-            const requested = r.page.waitForRequest((request) => request.url().includes(".jpg"));
             await remote(r.page, 13);
             await remote(r.page, 39);
-            await requested;
+            await until(() => r.order().includes(1), "the pressed sheet");
+            const pressed = (request: Request): boolean => request.url().includes("/1.9913.jpg");
+            const answered = Promise.race([r.page.waitForEvent("requestfinished", pressed), r.page.waitForEvent("requestfailed", pressed)]);
             if (end === "back") await remote(r.page, 10009);
             else if (end === "commit") await remote(r.page, 13);
             else if (end === "media") await remote(r.page, 19);
@@ -287,30 +307,26 @@ for (const end of ["back", "commit", "profile", "background", "file", "quality",
             else if (end === "quality") await r.page.evaluate(() => window.trickplay.quality());
             else if (end === "destroy") await r.page.evaluate(() => window.trickplay.destroy());
             else await r.page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, value: true }); document.dispatchEvent(new Event("visibilitychange")); });
-            release();
-            await r.page.evaluate(() => Promise.resolve());
+            hold.release();
+            await answered;
+            for (let turn = 0; turn < 5; turn++) await r.page.evaluate(() => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(0); }));
             assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
             const seeks = await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call.startsWith("seekTo")));
             assert.equal(seeks.length, end === "commit" ? 2 : 1, "preview alone must never commit a physical seek");
             assert.deepEqual(r.errors, []);
-        } finally { release(); await r.close(); }
+        } finally { hold.release(); await r.close(); }
     });
 }
 
 for (const failure of [401, 404, 503, "offline"] as const) {
-    test(`image ${failure} renews at most once and leaves timestamp cancel/commit usable`, { skip: BASELINE !== undefined }, async () => {
-        const r = await open();
+    test(`images answering ${failure} are asked for once, renew the list once and leave seeking usable`, { skip: BASELINE !== undefined }, async () => {
+        const r = await open(0, undefined, false, failure === "offline" ? { offline: true } : { status: failure });
         try {
-            if (failure === "offline") r.offline();
-            else r.status(failure);
-            const failed = r.page.waitForResponse((response) => response.url().includes("/trickplay?file_id=42") && r.previews.manifestReads === 2);
-            const predicate = (request: Request): boolean => request.url().includes(".jpg?exp=") && request.url().includes("sig=synthetic-2");
-            const secondImage = failure === "offline" ? r.page.waitForEvent("requestfailed", { predicate }) : r.page.waitForEvent("requestfinished", { predicate });
+            await until(() => r.sheets.length === 12, "every sheet and one retry");
+            assert.deepEqual(r.order(), [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+            assert.equal(r.previews.manifestReads, 2);
             await remote(r.page, 13, 39);
-            await failed;
-            await secondImage;
             await remote(r.page, 10009);
-            // Old focus was "player". Cancelling a preview stays on the scrubber.
             assert.equal(await focus(r.page), "position");
             await remote(r.page, 13);
             await remote(r.page, 39);
@@ -319,41 +335,20 @@ for (const failure of [401, 404, 503, "offline"] as const) {
             await remote(r.page, 13);
             assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
             assert.equal(await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call === "seekTo 1235000").length), 1);
-            assert.ok(r.sheets.length <= 2);
+            assert.equal(r.sheets.length, 12, "presses over a failed sheet ask for nothing");
             assert.equal(r.previews.manifestReads, 2);
             await r.page.evaluate(() => window.trickplay.avplay.finishSeek());
         } finally { await r.close(); }
     });
 }
 
-test("an older held sheet cannot paint the crop for the latest target", { skip: BASELINE !== undefined }, async () => {
-    const r = await open();
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    try {
-        r.holdImage(() => held);
-        const requested = r.page.waitForRequest((request) => request.url().includes(".jpg"));
-        await remote(r.page, 13);
-        await remote(r.page, 39);
-        await requested;
-        await remote(r.page, 39);
-        release();
-        await r.page.locator(".player-thumbnail:not([hidden])").waitFor();
-        assert.equal(await r.page.locator(".player-thumbnail img").evaluate((image) => image instanceof HTMLElement ? image.style.left : ""), "-1280px");
-        assert.match(await r.page.locator(".player-time").innerText(), /^20:45/);
-        assert.equal(await focus(r.page), "position");
-        assert.equal(await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call.startsWith("seekTo")).length), 1);
-    } finally { release(); await r.close(); }
-});
-
 test("offset streams preview and cancel in source time, then commit through the controller's player-time mapping", { skip: BASELINE !== undefined }, async () => {
     const r = await open(1222.5);
     try {
         await remote(r.page, 13);
         await remote(r.page, 39);
-        await r.page.locator(".player-thumbnail:not([hidden])").waitFor();
+        await shows(r.page, 123);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:35/);
-        assert.equal(await r.page.locator(".player-thumbnail img").evaluate((image) => image instanceof HTMLElement ? image.style.left : ""), "-960px");
         await remote(r.page, 10009);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:25/);
         assert.equal(await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call.startsWith("seekTo")).length), 1);
@@ -377,17 +372,15 @@ test("a plain pause shows no preview card, and a paused timeline scrub keeps App
         const playingTops = await footerTops();
         await remote(r.page, 10252);
         await r.page.waitForFunction(() => window.trickplay.avplay.state === "PAUSED");
-        // The card shows only after its manifest and sheet requests finish, so let any started request settle.
+        await until(() => r.sheets.length === 11, "every sheet");
         await r.page.clock.runFor(1000);
-        assert.equal(r.previews.manifestReads, 0);
-        assert.equal(r.sheets.length, 0);
         assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
         await remote(r.page, 10252);
         await r.page.waitForFunction(() => window.trickplay.avplay.state === "PLAYING");
         // Select enters the timeline scrub, which pauses playback and shows the card (silo-apple 2ef3a171).
         await remote(r.page, 13);
         await r.page.waitForFunction(() => window.trickplay.avplay.state === "PAUSED");
-        await r.page.locator(".player-thumbnail:not([hidden]) img").waitFor();
+        await r.page.locator(".player-thumbnail:not([hidden]) canvas").waitFor();
         const layout = await r.page.evaluate(() => {
             const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
             const card = box(".player-thumbnail");

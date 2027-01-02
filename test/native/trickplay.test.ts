@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodePlaybackCapabilities } from "../../src/contracts/v2/playback.ts";
 import { fixture, problem } from "./support/fakeSilo.ts";
-import { decodeTrickplay, decodeTrickplayFiles, thumbnailAt } from "../../src/contracts/v2/trickplay.ts";
+import { decodeTrickplay, hasTrickplay, thumbnailAt } from "../../src/contracts/v2/trickplay.ts";
 import { operations } from "../../src/api/operations.ts";
 import { PlaybackController, type PlaybackView } from "../../src/player/controller.ts";
-import { SeekThumbnails, type ThumbnailSheetLoader } from "../../src/player/seekThumbnails.ts";
+import { SeekThumbnails, type SheetLoader } from "../../src/player/seekThumbnails.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
 import { FakeTrickplay } from "./support/fakeTrickplay.ts";
@@ -98,18 +98,44 @@ for (const url of ["http://storage.example.test/a.jpg?sig=a", "//storage.example
 }
 
 test("watch state explicitly opts files in; catalog fields and truthy strings cannot enable thumbnails", () => {
-    assert.deepEqual(decodeTrickplayFiles(fixture("get_watch_state_ok")), []);
-    assert.deepEqual(decodeTrickplayFiles({ versions: [{ file_id: "42" }, { file_id: "43", trickplay_available: true }, { file_id: "44", trickplay_available: false }] }), ["43"]);
-    assert.throws(() => decodeTrickplayFiles({ versions: [{ file_id: "42", trickplay_available: "true" }] }));
-    assert.throws(() => decodeTrickplayFiles(fixture("list_catalog_item_versions_ok")));
+    assert.equal(hasTrickplay(fixture("get_watch_state_ok"), "42"), false);
+    const versions = [{ file_id: "42" }, { file_id: "43", trickplay_available: true }, { file_id: "44", trickplay_available: false }, { file_id: "45", trickplay_available: "true" }];
+    assert.deepEqual(versions.filter(version => hasTrickplay({ versions }, version.file_id)).map(version => version.file_id), ["43"]);
+    assert.equal(hasTrickplay(fixture("list_catalog_item_versions_ok"), "42"), false);
     assert.deepEqual(decodePlaybackCapabilities({ ...fixture("playback_capability_available"), features: undefined }).features, []);
     assert.throws(() => decodePlaybackCapabilities({ ...fixture("playback_capability_available"), features: [1] }));
 });
 
 test("typed operations encode the item and effective file exactly once", () => {
     assert.equal(operations.watchTrickplay("movie:/one", "file/42", ORIGIN).path, "/watch/movie%3A%2Fone/trickplay?file_id=file%2F42");
-    assert.equal(operations.watchTrickplayFiles("movie:/one", "43").path, "/watch/movie%3A%2Fone?file_id=43");
 });
+
+/** A download the test answers itself, or one that lands at once. */
+class Sheets {
+    readonly urls: string[] = [];
+    readonly signals: AbortSignal[] = [];
+    fail: (url: string) => boolean = () => false;
+    holding = false;
+    private readonly waiting: (() => void)[] = [];
+    readonly load: SheetLoader = (sheet, _clock, signal) => {
+        this.urls.push(sheet.url);
+        this.signals.push(signal);
+        return new Promise((resolve, reject) => {
+            const answer = (): void => this.fail(sheet.url) ? reject(new Error("synthetic image failure")) : resolve({} as HTMLImageElement);
+            signal.addEventListener("abort", () => reject(new Error("aborted")));
+            if (this.holding) this.waiting.push(answer);
+            else answer();
+        });
+    };
+    release(): void {
+        this.holding = false;
+        for (const answer of this.waiting.splice(0)) answer();
+    }
+    /** Sheet numbers in the order they were asked for. */
+    get order(): number[] { return this.urls.map(url => Number(/\/(\d+)\.9913\.jpg/.exec(url)?.[1])); }
+}
+
+const ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 async function rig(enabled = true) {
     const h = await connected();
@@ -122,22 +148,24 @@ async function rig(enabled = true) {
     const previews = new FakeTrickplay(h.fake, h.clock);
     h.fake.script("/playback/capabilities", { status: 200, body: { ...fixture("playback_capability_available"), features: enabled ? ["trickplay_v1"] : [] } });
     const avplay = new FakeAVPlay();
+    const sheets = new Sheets();
     let serial = 0;
-    const controller = new PlaybackController({ session: h.core.session, avplay, clock: h.clock, randomBytes: (bytes) => bytes.fill(++serial),
+    const controller = new PlaybackController({ session: h.core.session, avplay, clock: h.clock, randomBytes: (bytes) => bytes.fill(++serial), loadSheet: sheets.load,
         device: { model: "synthetic", appVersion: "0.0.1" }, exits: { onBack() {}, onEnd() {}, onError() {} } });
-    const views: PlaybackView[] = [];
-    controller.subscribe((view) => views.push(view));
-    const provider = new SeekThumbnails(h.core.session, h.clock, "movie-1", "42");
-    return { h, playback, previews, avplay, controller, views, provider };
+    const provider = new SeekThumbnails(h.core.session, h.clock, "movie-1", "42", sheets.load);
+    return { h, playback, previews, avplay, controller, sheets, provider, async end() { controller.destroy(); provider.destroy(); await h.clock.advance(0); } };
 }
 
 type Rig = Awaited<ReturnType<typeof rig>>;
-const NO_IMAGE: ThumbnailSheetLoader = async () => undefined;
 const liveSignal = (): AbortSignal => new AbortController().signal;
 
-async function play(r: Rig): Promise<void> {
-    r.controller.play({ contentId: "movie-1", fileId: "42", title: "Synthetic film", startSeconds: 0 });
+async function open(r: Rig, fileId = "42"): Promise<void> {
+    r.controller.play({ contentId: "movie-1", fileId, title: "Synthetic film", startSeconds: 0 });
     await r.h.clock.advance(0);
+}
+
+async function play(r: Rig): Promise<void> {
+    await open(r);
     r.avplay.finishPrepare();
     await r.h.clock.advance(0);
     if (r.avplay.calls[r.avplay.calls.length - 1]?.startsWith("seekTo") === true) {
@@ -147,36 +175,128 @@ async function play(r: Rig): Promise<void> {
     assert.equal(r.avplay.state, "PLAYING");
 }
 
-test("both gates and the effective fallback file control preview requests, never planning or seeking", async () => {
-    for (const enabled of [false, true]) {
-        const r = await rig(enabled);
-        r.playback.next.push({ effectiveFileId: "43" });
-        r.previews.files.set("42", false);
-        r.previews.files.set("43", enabled);
-        await play(r);
-assert.equal(r.previews.watchReads, 2, "starting playback reads chapter metadata and the subtitle policy");
-        assert.equal(r.previews.manifestReads, 0, "starting playback does not fetch preview manifests");
-        const before = r.avplay.calls.slice();
-        const tile = await r.controller.seekThumbnail(1235, liveSignal(), NO_IMAGE);
-        assert.equal(tile?.index, enabled ? 123 : undefined);
-assert.equal(r.previews.watchReads, enabled ? 3 : 2);
-        assert.equal(r.previews.manifestReads, enabled ? 1 : 0);
-        if (enabled) assert.match(r.h.fake.requests.find((request) => request.path.includes("/trickplay?"))?.path ?? "", /file_id=43$/);
-        assert.deepEqual(r.avplay.calls, before, "decoration must never seek/pause/replan");
-        assert.equal(r.h.fake.requests.filter((request) => request.path.endsWith("/replan")).length, 0);
-        r.controller.destroy();
-        r.provider.destroy();
-    }
+test("the list and then every sheet load in order once the picture is up, before any press", async () => {
     const r = await rig();
-    r.previews.files.set("42", false);
-    await play(r);
-    assert.equal(await r.controller.seekThumbnail(10, liveSignal(), NO_IMAGE), undefined);
-assert.equal(r.previews.watchReads, 3);
-    assert.equal(r.previews.manifestReads, 0, "capability alone is insufficient");
-    r.controller.destroy();
+    await open(r);
+    assert.equal(r.previews.manifestReads, 0, "nothing competes with the stream's first segments");
+    assert.equal(r.sheets.urls.length, 0);
+    r.sheets.holding = true;
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    assert.equal(r.previews.manifestReads, 1);
+    assert.deepEqual(r.sheets.order, [0], "one sheet at a time");
+    r.sheets.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.sheets.order, ALL);
+    const calls = r.avplay.calls.slice();
+    for (const [seconds, index] of [[0, 0], [1235, 123], [10190, 1019]] as const) assert.equal((await r.controller.seekThumbnail(seconds, liveSignal()))?.index, index);
+    assert.equal(r.previews.manifestReads, 1);
+    assert.equal(r.sheets.urls.length, 11, "presses ask for nothing more");
+    assert.equal(r.previews.watchReads, 2, "the chapter read at the first picture says whether previews exist; the other is the subtitle policy");
+    assert.deepEqual(r.avplay.calls, calls, "decoration must never seek, pause or replan");
+    await r.end();
 });
 
-test("manifest reads retain captured profile, bearer and stable device headers through the existing session", async () => {
+test("the capability and the effective file both gate the list", async () => {
+    for (const [enabled, available, reads] of [[false, true, 0], [true, false, 0], [true, true, 1]] as const) {
+        const r = await rig(enabled);
+        r.playback.next.push({ effectiveFileId: "43" });
+        r.previews.files.set("42", !available);
+        r.previews.files.set("43", available);
+        await play(r);
+        assert.equal(r.previews.manifestReads, reads);
+        assert.equal(r.sheets.urls.length, reads * 11);
+        assert.equal((await r.controller.seekThumbnail(1235, liveSignal()))?.index, reads ? 123 : undefined);
+        if (reads) assert.match(r.h.fake.requests.find((request) => request.path.includes("/trickplay?"))?.path ?? "", /file_id=43$/);
+        await r.end();
+    }
+});
+
+test("quick presses keep a sheet's download, and only the newest shows", async () => {
+    const r = await rig();
+    r.sheets.holding = true;
+    await play(r);
+    assert.deepEqual(r.sheets.order, [0]);
+    const presses = [5000, 5010, 5020].map(seconds => r.controller.seekThumbnail(seconds, liveSignal()));
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.sheets.order, [0, 5], "three presses on one sheet share its download");
+    assert.ok(r.sheets.signals.every(signal => !signal.aborted), "a newer press cancels nothing");
+    r.sheets.release();
+    assert.deepEqual((await Promise.all(presses)).map(tile => tile?.index), [undefined, undefined, 502]);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.sheets.order, [0, 5, 1, 2, 3, 4, 6, 7, 8, 9, 10], "loading ahead skips the sheet a press fetched");
+    await r.end();
+});
+
+test("a cancelled press leaves its download for the next one", async () => {
+    const r = await rig();
+    r.sheets.holding = true;
+    await play(r);
+    const first = new AbortController();
+    const cancelled = r.controller.seekThumbnail(5000, first.signal);
+    await r.h.clock.advance(0);
+    first.abort();
+    const next = r.controller.seekThumbnail(5010, liveSignal());
+    r.sheets.release();
+    assert.equal(await cancelled, undefined);
+    assert.equal((await next)?.index, 501);
+    await r.h.clock.advance(0);
+    assert.equal(r.sheets.order.filter(sheet => sheet === 5).length, 1);
+    await r.end();
+});
+
+for (const change of ["seek", "quality"] as const) {
+    test(`a ${change} keeps the file's list and sheets`, async () => {
+        const r = await rig();
+        r.playback.next.push({ availableQualities: [{ label: "720p", bitrate_kbps: 4000, preserves_source: false }] });
+        await play(r);
+        assert.equal(r.sheets.urls.length, 11);
+        if (change === "seek") r.controller.seekBy(10);
+        else r.controller.selectQuality("720p");
+        assert.equal(await r.controller.seekThumbnail(1245, liveSignal()), undefined, "no preview over a change in flight");
+        if (change === "quality") {
+            await r.h.clock.advance(0);
+            r.avplay.finishPrepare();
+            await r.h.clock.advance(0);
+        }
+        if (r.avplay.calls[r.avplay.calls.length - 1]?.startsWith("seekTo")) r.avplay.finishSeek();
+        await r.h.clock.advance(0);
+        assert.equal((await r.controller.seekThumbnail(1245, liveSignal()))?.index, 124);
+        assert.equal(r.previews.manifestReads, 1);
+        assert.equal(r.sheets.urls.length, 11);
+        await r.end();
+    });
+}
+
+for (const end of ["cancel", "file", "profile", "exit", "quality", "physical-seek"] as const) {
+    test(`${end} invalidates a late thumbnail without any preview seek`, async () => {
+        const r = await rig();
+        r.playback.next.push({ availableQualities: [{ label: "720p", bitrate_kbps: 4000, preserves_source: false }] });
+        r.sheets.holding = true;
+        await play(r);
+        const seeks = (): number => r.avplay.calls.filter((call) => call.startsWith("seekTo")).length;
+        const before = seeks();
+        const press = new AbortController();
+        const pending = r.controller.seekThumbnail(1235, press.signal);
+        await r.h.clock.advance(0);
+        if (end === "cancel") press.abort();
+        else if (end === "file") r.controller.play({ contentId: "movie-1", fileId: "43", title: "Other synthetic file", startSeconds: 0 });
+        else if (end === "profile") r.h.core.profiles.clear();
+        else if (end === "exit") r.controller.back();
+        else if (end === "quality") r.controller.selectQuality("720p");
+        else r.controller.seekBy(10);
+        const stops = end === "file" || end === "profile" || end === "exit";
+        assert.ok(r.sheets.signals.every(signal => signal.aborted === stops), stops ? "leaving the file stops its downloads" : "the downloads carry on");
+        r.sheets.release();
+        await r.h.clock.advance(0);
+        assert.equal(await pending, undefined);
+        assert.equal(seeks() - before, end === "physical-seek" ? 1 : 0);
+        if (end === "physical-seek") r.avplay.finishSeek();
+        await r.end();
+    });
+}
+
+test("the list read keeps the profile, bearer and device headers of the existing session", async () => {
     const r = await rig();
     const profiles = await r.h.core.profiles.list();
     const locked = profiles.find((profile) => profile.id !== "p-owner");
@@ -185,205 +305,135 @@ test("manifest reads retain captured profile, bearer and stable device headers t
     assert.equal(selection.status, "pin_required");
     const pin = await r.h.core.profiles.verifyPin(locked.id, "2468");
     assert.equal(pin.status, "verified");
-    const provider = new SeekThumbnails(r.h.core.session, r.h.clock, "movie-1", "42");
-    const tile = await provider.load(0, liveSignal(), NO_IMAGE);
-    assert.ok(tile !== undefined);
+    const provider = new SeekThumbnails(r.h.core.session, r.h.clock, "movie-1", "42", r.sheets.load);
+    await provider.start();
     const reads = r.h.fake.requests.filter((request) => request.path.startsWith("/watch/"));
-    assert.equal(reads.length, 2);
-    for (const request of reads) {
-        assert.equal(request.headers["x-profile-id"], locked.id);
-        assert.ok(request.headers["authorization"]?.startsWith("Bearer "));
-        assert.ok(request.headers["x-profile-token"]);
-        assert.ok(request.headers["x-silo-device-id"]);
-        assert.equal(request.headers["x-silo-device-id"], reads[0]?.headers["x-silo-device-id"]);
-    }
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0]?.headers["x-profile-id"], locked.id);
+    assert.ok(reads[0]?.headers["authorization"]?.startsWith("Bearer "));
+    assert.ok(reads[0]?.headers["x-profile-token"]);
+    assert.ok(reads[0]?.headers["x-silo-device-id"]);
     provider.destroy();
-    r.controller.destroy();
+    await r.end();
 });
 
-test("manifest reuse, near-expiry renewal and already-expired responses are bounded", async () => {
+test("links about to expire are renewed once before a sheet loads, and held sheets stay", async () => {
     const r = await rig();
-    assert.ok(await r.provider.load(0, liveSignal(), NO_IMAGE));
-    assert.ok(await r.provider.load(10, liveSignal(), NO_IMAGE));
-    assert.equal(r.previews.manifestReads, 1);
+    r.sheets.fail = url => !url.includes("/0.");
+    await r.provider.start();
+    assert.equal(r.previews.manifestReads, 2, "the first failure renewed the links; the others fell within its 30 seconds");
     await r.h.clock.advance(90001);
-    assert.ok(await r.provider.load(1000, liveSignal(), NO_IMAGE));
-    assert.equal(r.previews.manifestReads, 2);
-    r.provider.destroy();
-    const expired = new SeekThumbnails(r.h.core.session, r.h.clock, "movie-1", "42");
-    r.previews.manifests.push({ status: 200, body: { ...r.previews.manifest(), expires_at: new Date(r.h.clock.now() - 1).toISOString() } });
-    let imageReads = 0;
-    assert.equal(await expired.load(0, liveSignal(), async () => { imageReads++; }), undefined);
-    assert.equal(imageReads, 0);
-    expired.destroy();
-    r.controller.destroy();
+    r.sheets.fail = () => false;
+    r.sheets.urls.length = 0;
+    const tiles = await Promise.all([r.provider.load(1000, liveSignal(), "chapter"), r.provider.load(2000, liveSignal(), "chapter")]);
+    assert.deepEqual(tiles.map(tile => tile?.index), [100, 200]);
+    assert.equal(r.previews.manifestReads, 3, "both sheets share one renewal");
+    assert.ok(r.sheets.urls.every(url => url.endsWith("sig=synthetic-3")), "and use its links");
+    assert.match((await r.provider.load(0, liveSignal()))?.url ?? "", /sig=synthetic-1$/, "a held sheet keeps the address it was loaded from");
+    assert.equal(r.sheets.urls.length, 2);
+    await r.end();
 });
 
-for (const status of [401, 403, 0]) {
-    test(`sheet failure ${status} renews once, then backs off without changing playback`, async () => {
-        const r = await rig();
-        let images = 0;
-        const failing: ThumbnailSheetLoader = async () => { images++; throw new Error(`synthetic image failure ${status}`); };
-        assert.equal(await r.provider.load(1235, liveSignal(), failing), undefined);
-        assert.equal(images, 2);
-        assert.equal(r.previews.manifestReads, 2);
-        assert.equal(await r.provider.load(1245, liveSignal(), failing), undefined);
-        assert.equal(images, 2, "new targets must not retry during backoff");
-        await r.h.clock.advance(30001);
-        assert.ok(await r.provider.load(1235, liveSignal(), NO_IMAGE));
-        assert.equal(r.previews.manifestReads, 3);
-        r.provider.destroy();
-        r.controller.destroy();
-    });
-}
-
-test("a refused old sheet succeeds with the renewed opaque signature", async () => {
+test("a failing sheet is tried once more with new links, then left alone for 30 seconds", async () => {
     const r = await rig();
-    const urls: string[] = [];
-    const tile = await r.provider.load(1235, liveSignal(), async (value) => {
-        urls.push(value.url);
-        if (urls.length === 1) throw new Error("Expired signature");
-    });
-    assert.equal(tile?.index, 123);
-    assert.equal(urls.length, 2);
-    assert.notEqual(urls[0], urls[1]);
-    r.provider.destroy();
-    r.controller.destroy();
+    r.sheets.fail = url => url.includes("/3.");
+    await r.provider.start();
+    assert.deepEqual(r.sheets.order, [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10], "the rest still load");
+    assert.equal(r.previews.manifestReads, 2);
+    assert.equal(await r.provider.load(3000, liveSignal()), undefined);
+    assert.equal(await r.provider.load(3010, liveSignal()), undefined);
+    assert.equal(r.sheets.urls.length, 12, "presses over it ask for nothing");
+    assert.equal((await r.provider.load(2000, liveSignal()))?.index, 200);
+    r.sheets.fail = () => false;
+    await r.h.clock.advance(30001);
+    assert.equal((await r.provider.load(3000, liveSignal()))?.index, 300);
+    assert.equal(r.sheets.urls.length, 13);
+    await r.end();
+});
+
+test("offline, each sheet is asked for once and the links are renewed once", async () => {
+    const r = await rig();
+    r.sheets.fail = () => true;
+    await r.provider.start();
+    assert.deepEqual(r.sheets.order, [0, 0, ...ALL.slice(1)]);
+    assert.equal(r.previews.manifestReads, 2);
+    await r.end();
+});
+
+test("a renewal that lays the pictures out again replaces every sheet", async () => {
+    const r = await rig();
+    r.sheets.fail = url => url.includes("/2.") && url.endsWith("sig=synthetic-1");
+    r.previews.manifests.push({ status: 200, body: { ...r.previews.manifest(), sheets: r.previews.manifest().sheets } });
+    const first = r.previews.manifest();
+    r.previews.manifests.length = 0;
+    r.previews.manifests.push({ status: 200, body: { ...first, sheets: (first.sheets as { index: number; url: string }[]).map(sheet => ({ ...sheet, url: sheet.url.replace(/sig=.*/, "sig=synthetic-1") })) } },
+        { status: 200, body: { ...first, interval_ms: 20000 } });
+    await r.provider.start();
+    assert.deepEqual(r.sheets.order, [0, 1, 2, ...ALL]);
+    assert.equal((await r.provider.load(1000, liveSignal()))?.index, 50);
+    await r.end();
 });
 
 for (const status of [404, 503]) {
-    test(`manifest ${status} keeps seeking usable and permits a later retry`, async () => {
+    test(`a list that answers ${status} leaves seeking usable and is read again when the file next starts`, async () => {
         const r = await rig();
-        await play(r);
         r.previews.manifests.push({ status }, { status });
-        const pending = r.controller.seekThumbnail(1235, liveSignal(), NO_IMAGE);
+        await play(r);
         await r.h.clock.advance(1000);
-        assert.equal(await pending, undefined);
-        assert.equal(r.previews.manifestReads, status === 503 ? 2 : 1);
+        const reads = status === 503 ? 2 : 1;
+        assert.equal(r.previews.manifestReads, reads);
+        assert.equal(await r.controller.seekThumbnail(1235, liveSignal()), undefined);
+        await r.h.clock.advance(30001);
+        assert.equal(await r.controller.seekThumbnail(1245, liveSignal()), undefined);
+        assert.equal(r.previews.manifestReads, reads, "a press never reads the list");
+        assert.equal(r.sheets.urls.length, 0);
         r.previews.manifests.length = 0;
         r.controller.seekToSeconds(1235);
         assert.equal(r.avplay.calls[r.avplay.calls.length - 1], "seekTo 1235000");
         r.avplay.finishSeek();
         await r.h.clock.advance(0);
-        assert.ok(await r.controller.seekThumbnail(1245, liveSignal(), NO_IMAGE));
-        r.controller.destroy();
+        await r.provider.start();
+        assert.equal((await r.provider.load(1245, liveSignal()))?.index, 124);
+        await r.end();
     });
 }
 
-test("late old target and explicit cancellation cannot publish or poison the next target", async () => {
+test("an expired list renews its links before the first sheet", async () => {
     const r = await rig();
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const target = new AbortController();
-    const old = r.provider.load(0, target.signal, async () => held);
-    await r.h.clock.advance(0);
-    const next = await r.provider.load(1235, liveSignal(), NO_IMAGE);
-    assert.equal(next?.index, 123);
-    release();
-    assert.equal(await old, undefined);
-    const canceled = new AbortController();
-    const hold = r.h.fake.hold("/watch/movie-1/trickplay", true);
-    r.provider.destroy();
-    const fresh = new SeekThumbnails(r.h.core.session, r.h.clock, "movie-1", "42");
-    const pending = fresh.load(10, canceled.signal, NO_IMAGE);
-    await r.h.clock.advance(0);
-    canceled.abort();
-    hold.release();
-    assert.equal(await pending, undefined);
-    assert.ok(await fresh.load(20, liveSignal(), NO_IMAGE));
-    fresh.destroy();
-    r.controller.destroy();
+    r.previews.manifests.push({ status: 200, body: { ...r.previews.manifest(), expires_at: new Date(r.h.clock.now() - 1).toISOString() } });
+    await r.provider.start();
+    assert.equal(r.previews.manifestReads, 2);
+    assert.deepEqual(r.sheets.order, ALL);
+    await r.end();
 });
 
-for (const path of ["/watch/movie-1", "/watch/movie-1/trickplay"]) {
-    test(`quick presses share one read of ${path}`, async () => {
-        const r = await rig();
-        const hold = r.h.fake.hold(path);
-        const first = r.provider.load(0, liveSignal(), NO_IMAGE);
-        await r.h.clock.advance(0);
-        const second = r.provider.load(10, liveSignal(), NO_IMAGE);
-        await r.h.clock.advance(0);
-        hold.release();
-        assert.equal(await first, undefined, "only the newest target shows");
-        assert.equal((await second)?.index, 1);
-        assert.equal(r.previews.watchReads, 1);
-        assert.equal(r.previews.manifestReads, 1);
-        r.provider.destroy();
-        r.controller.destroy();
-    });
-}
-
-for (const path of ["/watch/movie-1?file_id=42", "/watch/movie-1/trickplay?file_id=42"]) {
-    test(`previews return after one failed read of ${path}`, async () => {
-        const r = await rig();
-        r.h.fake.script(path, problem(404, "not_found", "No previews"));
-        assert.equal(await r.provider.load(0, liveSignal(), NO_IMAGE), undefined);
-        await r.h.clock.advance(30001);
-        assert.equal((await r.provider.load(10, liveSignal(), NO_IMAGE))?.index, 1);
-        assert.equal(r.h.fake.requests.filter(request => request.path === path).length, 2);
-        r.provider.destroy();
-        r.controller.destroy();
-    });
-}
-
-test("leaving the player cancels a preview list still on its way", async () => {
+test("leaving the player cancels a list still on its way", async () => {
     const r = await rig();
     const hold = r.h.fake.hold("/watch/movie-1/trickplay");
-    const pending = r.provider.load(0, liveSignal(), NO_IMAGE);
+    const pending = r.provider.start();
     await r.h.clock.advance(0);
     assert.equal(r.h.fake.heldReplies, 1);
     r.provider.destroy();
-    assert.equal(await pending, undefined);
+    await pending;
     assert.equal(r.h.fake.heldReplies, 0);
+    assert.equal(r.sheets.urls.length, 0);
     hold.release();
-    r.controller.destroy();
+    await r.end();
 });
 
-for (const end of ["cancel", "file", "profile", "background", "exit", "quality", "physical-seek"] as const) {
-    test(`${end} invalidates a late thumbnail without any preview seek`, async () => {
-        const r = await rig();
-        r.playback.next.push({ availableQualities: [{ label: "720p", bitrate_kbps: 4000, preserves_source: false }] });
-        await play(r);
-        const seeksBefore = r.avplay.calls.filter((call) => call.startsWith("seekTo")).length;
-        const hold = r.h.fake.hold("/watch/movie-1/trickplay", true);
-        const signal = new AbortController();
-        let images = 0;
-        const pending = r.controller.seekThumbnail(1235, signal.signal, async () => { images++; });
-        await r.h.clock.advance(0);
-        if (end === "cancel") signal.abort();
-        else if (end === "file") r.controller.play({ contentId: "movie-1", fileId: "43", title: "Other synthetic file", startSeconds: 0 });
-        else if (end === "profile") r.h.core.profiles.clear();
-        else if (end === "background") r.controller.background();
-        else if (end === "exit") r.controller.back();
-        else if (end === "quality") r.controller.selectQuality("720p");
-        else r.controller.seekBy(10);
-        if (end === "quality" || end === "physical-seek") {
-            const reads = r.previews.manifestReads;
-            assert.equal(await r.controller.seekThumbnail(1245, liveSignal(), NO_IMAGE), undefined);
-            assert.equal(r.previews.manifestReads, reads, "a preview cannot bypass the quality or physical seek barrier");
-        }
-        hold.release();
-        await r.h.clock.advance(0);
-        assert.equal(await pending, undefined);
-        assert.equal(images, 0);
-        assert.equal(r.avplay.calls.filter((call) => call.startsWith("seekTo")).length - seeksBefore, end === "physical-seek" ? 1 : 0);
-        if (end === "physical-seek") r.avplay.finishSeek();
-        r.controller.destroy();
-        await r.h.clock.advance(0);
-    });
-}
-
-test("chapter frames share their manifest and cannot cancel a viewer's pending seek preview", async () => {
+test("chapter pictures use the same sheets and cannot replace a viewer's pending preview", async () => {
     const r = await rig();
-    r.previews.files.set("42", true);
+    r.sheets.holding = true;
     await play(r);
-    let finish!: () => void;
-    const viewer = r.controller.seekThumbnail(80, liveSignal(), () => new Promise<void>(resolve => { finish = resolve; }));
+    const viewer = r.controller.seekThumbnail(80, liveSignal());
+    const chapters = [0, 20, 1000].map(seconds => r.controller.seekThumbnail(seconds, liveSignal(), "chapter"));
     await r.h.clock.advance(0);
-    const chapters = await Promise.all([0, 20].map(seconds => r.controller.seekThumbnail(seconds, liveSignal(), NO_IMAGE, "chapter")));
-    assert.deepEqual(chapters.map(tile => tile?.index), [0, 2]);
-    finish();
+    assert.deepEqual(r.sheets.order, [0, 1]);
+    r.sheets.release();
+    assert.deepEqual((await Promise.all(chapters)).map(tile => tile?.index), [0, 2, 100]);
     assert.equal((await viewer)?.index, 8);
-    assert.equal(r.previews.manifestReads, 2);
-    r.controller.destroy();
+    assert.equal(r.previews.manifestReads, 1);
+    await r.h.clock.advance(0);
+    assert.equal(r.sheets.urls.length, 11);
+    await r.end();
 });

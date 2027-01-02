@@ -106,7 +106,7 @@ export function mountPlayerScreen(
     });
     const skip = pill.button;
     const alerts = mountPlayerAlerts(controls);
-    const thumbnail = mountSeekThumbnail(overlay, controls, clock);
+    const thumbnail = mountSeekThumbnail(overlay, controls);
     const status = el("p", "player-status");
     status.setAttribute("role", "status");
     status.hidden = true;
@@ -183,7 +183,7 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
-    const shelf = mountPlayerShelf(section, channel ? { channel, dismiss: dismissControls } : { controls, clock, baseUrl, canSeek, jump: jumpFromShelf });
+    const shelf = mountPlayerShelf(section, channel ? { channel, dismiss: dismissControls } : { controls, baseUrl, canSeek, jump: jumpFromShelf });
     function dismissControls(): void {
         hideTimeline();
         cancelHide?.();
@@ -199,7 +199,7 @@ export function mountPlayerScreen(
         jump(seconds);
         render();
     }
-    const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
+    const holdSeekIndicator = mountHoldSeekIndicator(section, controls);
     /** Text drawn once: `draw` sets the rest on every view, and a language that lands later runs this again. */
     const labelStatics = (): void => {
         spinner.setAttribute("aria-label", translate("common.loading"));

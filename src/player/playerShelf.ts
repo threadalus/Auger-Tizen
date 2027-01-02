@@ -1,4 +1,3 @@
-import type { Clock } from "../api/clock.ts";
 import type { PlayerChapter } from "../contracts/v2/chapters.ts";
 import { translate } from "../i18n/translate.ts";
 import { artworkUrl } from "../ui/browseModel.ts";
@@ -26,7 +25,7 @@ function focusCard(button: HTMLButtonElement): void {
     rollName(button);
 }
 
-function chapterCard(index: number, controls: PlayerControls, clock: Clock, baseUrl: string, jump: (seconds: number) => void) {
+function chapterCard(index: number, controls: PlayerControls, baseUrl: string, jump: (seconds: number) => void) {
     const button = el("button", "shelf-card shelf-chapter");
     button.type = "button";
     button.tabIndex = -1;
@@ -56,7 +55,7 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
         if (clear) return;
         const url = artworkUrl(item.thumbnailUrl, baseUrl);
         const preview = (): void => {
-            const renderer = createSeekTileRenderer(crop, controls, clock, 300, 169, pictureLoaded, { source: "chapter" });
+            const renderer = createSeekTileRenderer(crop, controls, 300, 169, pictureLoaded, { source: "chapter" });
             clear = renderer.clear;
             renderer.request(item.seconds);
         };
@@ -108,7 +107,7 @@ export interface ShelfRow {
 }
 
 type ShelfSource = { channel: ChannelPresentation; dismiss(): void } | {
-    controls: PlayerControls; clock: Clock; baseUrl: string; canSeek(): boolean; jump(seconds: number): void;
+    controls: PlayerControls; baseUrl: string; canSeek(): boolean; jump(seconds: number): void;
 };
 
 // TVPlayerShelf.swift:28-41,108-121 and TVPlayerCollection.swift:122-135,263-282.
@@ -190,7 +189,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
 
     function updateLibrary(view: PlayingView): void {
         if ("channel" in source) return;
-        const { controls, clock, baseUrl, jump } = source;
+        const { controls, baseUrl, jump } = source;
         // A Watch Party guest who cannot seek still reads Info (TVPlayerControls.swift:588-590).
         const ready = source.canSeek() && view.hud?.chapterState === "ready" ? view.hud.chapters : undefined;
         const playing = ready ? currentChapter(ready, view.positionSeconds) : -1;
@@ -201,7 +200,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
             trim(chapterCards, items?.length ?? 0);
             items?.forEach((chapter, index) => {
                 if (!chapterCards[index]) {
-                    const card = chapterCard(index, controls, clock, baseUrl, jump);
+                    const card = chapterCard(index, controls, baseUrl, jump);
                     chapterCards.push(card);
                     chapters.element.append(card.button);
                 }

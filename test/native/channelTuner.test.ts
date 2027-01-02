@@ -909,7 +909,7 @@ for (const retry of [true, false]) test(`resuming on the scheduled file after ${
     fake.script(watchPath, { ...watch, body: { ...watch.body, effective_show_forced_subtitles: false } });
     controller.play({ ...play.request, audioTrackId: "file:43:audio:0", tvResume: {
         fileId: "43", offset: -5, position: 3.5, subtitle: "file:43:subtitle:1",
-        info: { episode: undefined, chapters: [{ title: "Only on 43", seconds: 2 }] },
+        info: { episode: undefined, trickplay: false, chapters: [{ title: "Only on 43", seconds: 2 }] },
     } });
     await settle();
     const requests = starts();
