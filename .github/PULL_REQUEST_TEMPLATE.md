@@ -19,6 +19,20 @@ Summarize the architectural or behavioral change, why this approach was chosen,
 and which surfaces and repositories it affects. Mention an alternative only when
 a reviewer would ask about it.
 
+## Apple TV parity
+
+silo-apple commit: `<sha>`
+
+| Apple TV state, action or screen | Apple TV source | Auger | Picture |
+| --- | --- | --- | --- |
+| | `View.swift:10-20` | Match | |
+
+<!-- Required for user-facing changes to app/ or src/. Otherwise delete this section.
+List every state, action and screen of the feature, not only the ones you built.
+Auger: "Match", or the approved row in docs/parity-decisions.md, such as D1.
+Source: "None" only with an approved row. Picture: a link showing both TVs in the same
+state, or "Not visible: <reason>". CI checks this table, not whether it is true. -->
+
 ## Release Notes
 
 <!-- This section becomes this PR's entry in the GitHub Release notes (enforced by CI for

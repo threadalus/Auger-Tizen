@@ -10,6 +10,9 @@ docs/parity/upstream-snapshot.json:
 - Apple TV: the tvOS-only source files in silo-apple (no feature list exists
   there, so new or removed tvOS screens are the signal).
 
+It also lists every silo-apple commit since docs/parity/apple-changes.json's `since`
+that can reach Apple TV and is neither linked from an issue here nor noted in that file.
+
     parity-drift.py check [--report FILE]   print or write the drift report; empty means none
     parity-drift.py update                  record the current upstream state in the snapshot
 
@@ -21,12 +24,25 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT = ROOT / "docs" / "parity" / "upstream-snapshot.json"
+APPLE_CHANGES = ROOT / "docs" / "parity" / "apple-changes.json"
+ISSUE_TITLE = "Parity drift: upstream feature changes to review"
+APPLE_REPO = "https://github.com/Silo-Server/silo-apple"
+# Shared code can change Apple TV, so only folders that never build for it are left out.
+APPLE_PATHS = (
+    "iosApp/iosApp",
+    ":(exclude)iosApp/iosApp/macOS",
+    ":(exclude,glob)iosApp/iosApp/**/iOS/**",
+    ":(exclude,glob)iosApp/iosApp/**/Phone/**",
+)
+NOTE = re.compile(r"No effect: \S.*|Fixed: #\d+")
 ANDROID_FEATURES = (
     "https://raw.githubusercontent.com/Silo-Server/silo-android/main/FEATURES.md"
 )
@@ -144,6 +160,76 @@ def drift_report(old, new):
     )
 
 
+def apple_commits(since, repo):
+    """Commits after `since` that can change Apple TV, oldest first."""
+    log = subprocess.run(
+        ["git", "-C", repo, "log", "--first-parent", "--reverse", "--format=%H%x09%s"]
+        + [f"{since}..HEAD", "--", *APPLE_PATHS],
+        capture_output=True,
+        text=True,
+    )
+    if log.returncode:
+        raise DriftError(f"cannot list silo-apple commits: {log.stderr.strip()}")
+    return [tuple(line.split("\t", 1)) for line in log.stdout.splitlines()]
+
+
+def bad_notes(changes):
+    return [
+        sha
+        for sha, note in changes["reviewed"].items()
+        if not re.fullmatch(r"[0-9a-f]{8}", sha) or not NOTE.fullmatch(note)
+    ]
+
+
+def apple_report(changes, commits, issues):
+    """Markdown listing changes with no issue and no note, or "" when none are left."""
+    bodies = [i["body"] or "" for i in issues if i["title"] != ISSUE_TITLE]
+    left = [
+        (sha[:8], re.sub(r" \(#\d+\)$", "", subject))
+        for sha, subject in commits
+        if sha[:8] not in changes["reviewed"]
+        and not any(f"/silo-apple/commit/{sha[:8]}" in body for body in bodies)
+    ]
+    if not left:
+        return ""
+    # No commit links: the daily watcher treats an issue with one as already filed.
+    lines = [
+        "## Apple TV changes to match",
+        "",
+        "These can change what viewers see on Apple TV, and nothing here covers them yet. "
+        "This list doesn't track them, so each still needs one of these:",
+        "",
+        "- **A fix:** an issue that links the commit, or `Fixed: #<pull request>` in "
+        "`docs/parity/apple-changes.json`.",
+        "- **No fix needed:** `No effect: <reason>` in the same file, after reading the change.",
+        "",
+        *(f"- `{sha}` {subject}" for sha, subject in left),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def apple_changes():
+    changes = json.loads(APPLE_CHANGES.read_text(encoding="utf-8"))
+    if bad := bad_notes(changes):
+        raise DriftError(f"unclear notes in {APPLE_CHANGES.name}: {', '.join(bad)}")
+    repo = os.environ.get("GITHUB_REPOSITORY", "threadalus/Auger-Tizen")
+    issues = subprocess.run(
+        ["gh", "issue", "list", "--repo", repo, "--state", "all", "--limit", "5000"]
+        + ["--json", "number,title,body"],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    with tempfile.TemporaryDirectory() as clone:
+        subprocess.run(
+            ["git", "clone", "--quiet", "--bare", "--filter=blob:none"]
+            + ["--single-branch", APPLE_REPO, clone],
+            check=True,
+        )
+        commits = apple_commits(changes["since"], clone)
+    return apple_report(changes, commits, json.loads(issues.stdout))
+
+
 def main(argv):
     parser = argparse.ArgumentParser(
         description="Report upstream feature changes that FEATURES.md has not caught up with."
@@ -155,7 +241,14 @@ def main(argv):
     args = parser.parse_args(argv)
     try:
         state = current_state()
-    except (DriftError, OSError, ValueError, KeyError) as error:
+        apple = apple_changes() if args.command == "check" else ""
+    except (
+        DriftError,
+        OSError,
+        ValueError,
+        KeyError,
+        subprocess.CalledProcessError,
+    ) as error:
         print(f"::error::{error}", file=sys.stderr)
         return 1
     if args.command == "update":
@@ -169,7 +262,7 @@ def main(argv):
         )
         return 0
     old = json.loads(SNAPSHOT.read_text(encoding="utf-8")) if SNAPSHOT.exists() else {}
-    report = drift_report(old, state)
+    report = "\n".join(filter(None, [apple, drift_report(old, state)]))
     if args.report:
         args.report.write_text(report, encoding="utf-8")
     else:
