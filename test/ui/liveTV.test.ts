@@ -934,7 +934,8 @@ test("channel keys pressed before a long lineup finishes loading move once to th
         await tv.jump(1000);
         assert.deepEqual(tunes(tv), [station("b")]);
         rest.release();
-        await tv.eventually(async () => !tv.pendingReplies, "complete lineup");
+        // The card says Tuning as the 300 ms switch timer starts; a delivered lineup may still be unread.
+        await message(tv, "Tuning…");
         await tv.jump(300);
         await tv.eventually(async () => tunes(tv).length === 2, "one tune");
         await tv.jump(1000);
@@ -2194,19 +2195,22 @@ for (const enabled of [false, true]) test(`the selected channel uses the existin
     const { tv } = await watchStream({ events, liveStallReports: enabled });
     try {
         await events.acceptTV(tv);
+        const heartbeatReads = await trackReplyBodies(tv, sessionPath + "/heartbeat", 200);
         await tv.page.evaluate(() => window.webapis.avplay.listener!.onbufferingstart());
         await tv.jump(750);
         await tv.page.evaluate(() => window.webapis.avplay.listener!.onbufferingcomplete());
         await tv.jump(2250);
         const beats = () => tv.fake.requests.filter(r => r.path === sessionPath + "/heartbeat");
-        await tv.eventually(async () => beats().length > 0, "first heartbeat");
+        // The next heartbeat's timer starts once the page has read this answer.
+        await tv.eventually(async () => await heartbeatReads() === 1, "first heartbeat");
         assert.deepEqual(beats().map(r => r.body), [enabled ? { is_paused: false, stall_count: 1, stalled_ms: 750 } : { is_paused: false }]);
         assert.equal(paths(tv).filter(p => p === probe).length, 1);
         assert.equal(channelWrites(tv).length, 0);
         tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"], live_stall_reports: !enabled } });
+        const capabilityReads = await trackReplyBodies(tv, probe, 200);
         await events.send(tv, guideChange);
         await tv.jump(300);
-        await tv.eventually(async () => paths(tv).filter(p => p === probe).length === 2 && !tv.pendingReplies, "capabilities changed");
+        await tv.eventually(async () => paths(tv).filter(p => p === probe).length === 2 && await capabilityReads() === 1, "capabilities changed");
         await tv.jump(3000);
         await tv.eventually(async () => beats().length === 2, "second heartbeat");
         assert.deepEqual(beats()[1]?.body, enabled ? { is_paused: false } : { is_paused: false, stall_count: 1, stalled_ms: 750 });
@@ -2246,9 +2250,10 @@ test("a guide change replaces the live programme in the banner without reopening
         tv.fake.scripted.set(watch, [{ status: 200, body: { ...page, items: [
             { channel: channel("ch-104", "live"), now: { program: programme } },
         ] } }]);
+        const stationReads = await trackReplyBodies(tv, "/tv/on-now", 200);
         await events.send(tv, guideChange);
         await tv.jump(500);
-        await tv.eventually(async () => paths(tv).filter(p => p === watch).length === 2 && !tv.pendingReplies, "station refreshed");
+        await tv.eventually(async () => paths(tv).filter(p => p === watch).length === 2 && await stationReads() === 1, "station refreshed");
         await tv.jump(1000);
         assert.equal(await tv.page.locator(".channel-stream .player-title").innerText(), "Evening News");
         assert.deepEqual(tunes(tv), [tune]);

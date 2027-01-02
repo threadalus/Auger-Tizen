@@ -359,8 +359,9 @@ test("subprotocol handshake, subscribe, and active-profile user_state.changed re
         await tv.jump(999);
         assert.equal(homeReads(tv), homeBefore, "trailing debounce holds until 1000 ms");
 
+        const sectionReads = await trackReplyBodies(tv, "/home/sections", 200);
         await tv.jump(1);
-        await tv.eventually(async () => homeReads(tv) === homeBefore + 1 && tv.pendingReplies === 0, "user_state refresh landed");
+        await tv.eventually(async () => homeReads(tv) === homeBefore + 1 && await sectionReads() === 1, "user_state refresh landed");
         await tv.jump(16);
         assert.equal(libraryReads(tv), libsBefore, "user_state.changed does not reread libraries");
 

@@ -1635,8 +1635,10 @@ appTest("a learned limit is retested once after playback, when its time passes a
     const view = await tv.page.locator("[data-view]").first().getAttribute("data-view");
     await tv.jump(4_000);
     assert.deepEqual(speedRequests(tv), []);
+    const connectionReads = await trackReplyBodies(tv, "/playback/connection", 200);
     await tv.jump(1_500);
-    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "connection read");
+    // The retest's timer starts once the page has read this answer.
+    await tv.eventually(async () => await connectionReads() === 1, "connection read");
     assert.deepEqual(speedRequests(tv), [RETEST_READ]);
     await tv.jump(retestAt - await tv.page.evaluate(() => Date.now()) - 1_000);
     assert.deepEqual(speedRequests(tv), [RETEST_READ]);
@@ -1732,9 +1734,10 @@ appTest("the read Settings makes is enough for a retest, and Settings keeps its 
     const retestAt = await tv.page.evaluate(() => Date.now()) + 600_000;
     serveRetest(tv, all => all, () => retestAt);
     await signIn(tv);
+    const connectionReads = await trackReplyBodies(tv, "/playback/connection", 200);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
+    await tv.eventually(async () => await connectionReads() === 1, "Settings' connection read");
     await tv.page.locator('[data-focus="playback"]').click();
     await tv.page.locator('[data-focus="connection-speed"]').focus();
     await tv.jump(retestAt - await tv.page.evaluate(() => Date.now()) - 5_000);
@@ -1774,9 +1777,10 @@ appTest("a Test speed the server refuses for now also holds the retest until its
     const manual = "GET /playback/bandwidth-probe?media_path=true&size=1000000000";
     tv.fake.extraRoutes.unshift((method, path) => method === "GET" && path.endsWith("size=1000000000") ? { status: 429, headers: { "Retry-After": "90" }, body: { title: "wait" } } : undefined);
     await signIn(tv);
+    const connectionReads = await trackReplyBodies(tv, "/playback/connection", 200);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
+    await tv.eventually(async () => await connectionReads() === 1, "Settings' connection read");
     await tv.page.locator('[data-focus="playback"]').click();
     await tv.page.locator('[data-focus="connection-speed"]').focus();
     await pauseTvClock(tv);
