@@ -1238,7 +1238,7 @@ test(`a refused change to live returns to the previous picture and ${key === 427
         await finishProgrammeStart(tv);
         assert.equal(await tv.page.locator(".channel-notice").isVisible(), true);
         assert.equal(await tv.focused(), "player");
-        assert.equal(await tv.page.locator(".player-transport:visible").count(), 0);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
         await tv.jump(7999);
         assert.equal(await tv.page.locator(".channel-notice").textContent(), notice);
         await tv.jump(1);
@@ -3211,7 +3211,7 @@ test("a refused scheduled start returns to the previous channel without controls
         assert.deepEqual(tunes(tv), [tunePath, station("ch-001"), tunePath]);
         assert.deepEqual(starts(tv).map(request => request.body?.file_id), ["42", "43", "42"]);
         assert.equal(await tv.focused(), "player");
-        assert.equal(await tv.page.locator(".player-transport:visible").count(), 0);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
         assert.equal(await tv.page.locator("object.player-video").count(), 1);
         assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to Comedy/);
         if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/refusal.png", animations: "disabled", omitBackground: true });
