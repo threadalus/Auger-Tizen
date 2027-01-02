@@ -105,7 +105,7 @@ export class HUDState {
         } catch { this.message = "This video setting is unavailable for this stream. Try another option."; }
     }
 
-    /** PlayerViewModel.effectivePlaybackSpeed: a group plays at 1x, and the viewer's own speed is back once the TV plays alone. */
+    /** PlayerViewModel.effectivePlaybackSpeed: a group or Watch Party plays at 1x, and the viewer's own speed is back once the TV plays alone. */
     followGroup(avplay: AVPlay, plan: PlaybackPlan, grouped: boolean): void {
         if (grouped && this.speed === 2) {
             this.soloSpeed = 2;

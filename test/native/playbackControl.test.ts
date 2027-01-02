@@ -2102,6 +2102,21 @@ test("joining forces normal speed through a reload, leaving brings back the earl
     assert.equal(r.requests().length, 0);
 });
 
+test("joining at 2x during a reload keeps that speed for when the TV leaves", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    r.controller.setVideo("speed", "2");
+    const release = await r.replan();
+    await r.join();
+    await release();
+    await r.startReplacement();
+    await r.refresh();
+    assert.deepEqual([r.view().groupId, r.view().hud?.speed, r.speeds.at(-1)], ["group", 1, 1]);
+    r.room.grouped = false;
+    await r.refresh();
+    assert.deepEqual([r.view().hud?.speed, r.speeds.at(-1)], [2, 2]);
+});
+
 test("a group operation reply can carry the scheduled command before the next poll", async t => {
     const r = await groupRig(true);
     t.after(r.close);

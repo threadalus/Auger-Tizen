@@ -4413,7 +4413,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const party = this.party.view(attempt);
         const watchParty = party !== undefined;
         const fixedSpeed = watchParty || this.group !== undefined;
-        if (!attempt.busy && !attempt.hidden) attempt.hud.followGroup(this.deps.avplay, plan, this.group !== undefined);
+        if (!attempt.busy && !attempt.hidden) attempt.hud.followGroup(this.deps.avplay, plan, fixedSpeed);
         const video = videoOptions(this.deps.avplay.setSpeed !== undefined, this.deps.avplay.setDisplayMethod !== undefined, plan.streamProtocol);
         const skipMarker = frozen || party?.canSeek === false
             ? undefined
