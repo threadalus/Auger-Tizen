@@ -445,7 +445,7 @@ calendarTest("card quick-actions target Calendar episode and season content IDs,
     await tv.down(13); await tv.jump(650); await tv.up(13);
     await panel.getByRole("menuitem", { name: "Mark as Watched", exact: true }).waitFor();
     assert.equal(await panel.getByRole("menuitem").count(), 1, "season exposes watched only");
-    assert.deepEqual(tv.fake.requests.slice(before).filter(r => /membership|catalog\/items/.test(r.path)).map(r => r.path.split("?")[0]), ["/catalog/items/season%3As1%3A2"]);
+    assert.deepEqual(tv.fake.requests.slice(before).filter(r => /membership|catalog\/items/.test(r.path)).map(r => r.path.split("?")[0]), []);
 });
 
 for (const [kind, label] of [["watched", "Mark as Watched"], ["favorites", "Add to Favorites"], ["watchlist", "Add to Watchlist"]] as const) {

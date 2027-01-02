@@ -3,7 +3,7 @@
 @supports not (scrollbar-gutter: stable) {
     :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art { outline-color: transparent; }
     .browse .discovery-collection:not(.collection-poster):focus { outline: none; }
-    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art::after,
+    :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art:not(.home-still-frame)::after,
     .browse .discovery-collection:not(.collection-poster):focus::after {
         content: "";
         position: absolute;

@@ -52,6 +52,7 @@ test("a Home card menu opens at 500 ms (not 499 ms) from the row, in Apple's ord
     try {
         await start(tv);
         const before = tv.fake.requests.length;
+        await pauseTvClock(tv);
         await origin(tv, true).focus();
         await tv.down(13);
         await tv.jump(499);
@@ -907,8 +908,8 @@ test("holding Select on a catalog card with no user state does nothing silently 
 test("card menu keeps physical right/left placement in RTL, mirrors row interiors, and ellipsizes long labels", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });
         await start(tv);
+        await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });
         await hold(tv, true);
         const metrics = await tv.page.evaluate(() => {
             const card = document.querySelector<HTMLElement>('[data-section="continue_watching"] [data-focus="movie:m0001"]');

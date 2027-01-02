@@ -1386,7 +1386,7 @@ html[data-performance-mode] .skyline-route-outgoing { display: none; }
    and paint TVCardFocusStyle.swift:202-213 above it, centred on the 12px corner. */
 .browse .browse-card .browse-art.home-still-frame { overflow: visible; outline-style: none; }
 .home-still-image { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
-.browse .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .home-still-frame::after {
+.browse .browse-card:is(:focus, [aria-current="true"], .card-menu-open) .browse-art.home-still-frame::after {
     content: "";
     position: absolute;
     inset: -2px;
@@ -1585,7 +1585,6 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .browse .signin-alert .signin-actions:has(> [data-focus="alert-discard"]) .browse-button { flex: none; }
 .browse .signin-alert .signin-actions .browse-button.skyline-destructive { color: #ff453a; }
 .browse .signin-alert .signin-actions .browse-button.skyline-destructive:focus { color: #000; }
-.details-option-subtext { display: block; font-size: 20px; line-height: 26px; opacity: .65; }
 /* Detail metrics are scoped here after the shared Home card and heading rules. */
 .browse:has(.details-hero) > .browse-section-title, .browse:has(.details-hero) .details-facts > .browse-section-title { margin-inline-start: 12px; margin-bottom: 14px; font-size: calc(36px * var(--silo-sf-cap-scale)); line-height: 43.2px; font-weight: 600; }
 .details-editorial .browse-title:has(.details-logo) { display: flex; align-items: flex-end; height: 160px; }

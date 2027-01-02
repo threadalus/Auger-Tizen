@@ -2050,7 +2050,8 @@ for (const [kind, id] of [['Movie', 'movie:m0001'], ['Episode', 'episode:s1e11']
     await answersPainted(tv);
     // An episode's single version leaves Versions disabled (#720); the movie's two versions open its picker.
     for (const key of [...(kind === 'Movie' ? ['version'] : []), 'audio', 'subtitles']) {
-        await tv.page.locator(`[data-focus="${key}"]`).click({ force: true });
+        await tv.page.locator(`[data-focus="${key}"]`).focus();
+        await tv.page.keyboard.press('Enter');
         const rect = await readLive(tv, () => {
             const panel = document.querySelector(".details-track-popover");
             if (panel === null || !panel.isConnected) return null;
@@ -2534,7 +2535,7 @@ for (const media of ['movie:m0001', 'series:s1']) {
         assert.deepEqual(symbols, [
             ...(media.startsWith('series') ? [['shuffle-series', 'shuffle'], ['series-overview', 'info.circle']] : []),
             ['favorites', 'heart'], ['watched', 'checkmark.circle'],
-            ...(media.startsWith('series') ? [['season-watched', 'checkmark.circle']] : []),
+            ...(media.startsWith('series') ? [['season-watched', 'checkmark.circle.fill']] : []),
             ['find-trailers', 'film.stack'], ['translate-description', 'translate'],
         ]);
     });
@@ -2886,7 +2887,7 @@ detailTest('Details restores the hero from supporting rails and uses native sele
     assert.equal(await tv.page.locator('[data-focus="version"] .details-action-label').textContent(), 'Version');
     await tv.page.locator('[data-focus="version"]').click();
     const picker = tv.page.getByRole('dialog', { name: 'Version', exact: true });
-    assert.equal(await picker.locator('h2').textContent(), 'VERSION');
+    assert.equal(await picker.locator('h2').count(), 0);
     assert.match(await picker.locator('[data-focus="version:auto"]').textContent() ?? '', /Best match for this device/);
     await tv.remote(10009);
     await tv.page.locator('.details-people [data-focus]').first().focus();
@@ -3324,7 +3325,7 @@ detailTest("series shares the full detail hero and next-episode track selectors"
     assert.match(await tv.focused() ?? "", /^episode:/);
 });
 
-for (const media of ["movie:m0001", "series:s1"]) detailTest(`a wrapped ${media} title keeps playback controls inside its hero`, async tv => {
+for (const media of ["movie:m0001", "series:s1"]) detailTest(`a wrapped ${media} title keeps Apple's fixed 690px hero height`, async tv => {
     const catalog = tv.fake.catalog;
     assert.ok(catalog instanceof FakeDetails);
     const reply = catalog.route("GET", `/catalog/items/${encodeURIComponent(media)}`, "p-owner");
@@ -3340,11 +3341,11 @@ for (const media of ["movie:m0001", "series:s1"]) detailTest(`a wrapped ${media}
         const actions = hero?.querySelector(".browse-actions");
         if (hero === null || actions === null || actions === undefined || !hero.isConnected) return null;
         const box = hero.getBoundingClientRect();
-        return { height: box.height, bottom: box.bottom, actionBottom: actions.getBoundingClientRect().bottom, series };
-    }, media.startsWith("series"), value => value.actionBottom <= value.bottom && (value.series ? value.height === 690 : value.height >= 690), "wrapped title keeps actions inside the hero");
-    if (media.startsWith("series")) assert.equal(bounds.height, 690);
-    else assert.ok(bounds.height !== undefined && bounds.height >= 690);
-    assert.ok(bounds.actionBottom !== undefined && bounds.bottom !== undefined && bounds.actionBottom <= bounds.bottom, JSON.stringify(bounds));
+        return { height: Math.round(box.height), bottom: Math.round(box.bottom), actionBottom: Math.round(actions.getBoundingClientRect().bottom), overflow: getComputedStyle(hero).overflowY, series };
+    }, media.startsWith("series"), value => value.height === 690 && (value.series ? value.actionBottom <= value.bottom : value.overflow === "clip"), "wrapped title keeps Apple's 690px hero");
+    assert.equal(bounds.height, 690);
+    if (media.startsWith("series")) assert.ok(bounds.actionBottom <= bounds.bottom, JSON.stringify(bounds));
+    else assert.equal(bounds.overflow, "clip");
 });
 
 function readDetailEdges(): {

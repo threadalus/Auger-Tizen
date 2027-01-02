@@ -126,17 +126,14 @@ test("a card-actions dialog keeps focus while the Play claim is still retrying",
     tv.fake.catalog = new FakeDetails();
     try {
         await signedIn(tv);
-        await searchFor(tv, "Movie 0001", "movie:m0001");
+        await searchFor(tv, "Harbor Lights", "series:s1");
         await pauseTvClock(tv);
         await tv.remote(ENTER);
         const primary = tv.page.locator(".details-play");
         await primary.waitFor();
-        await tv.eventually(async () => await primary.getAttribute("aria-disabled") !== "true", "movie Play ready");
-        const related = tv.page.locator('[data-detail-section="related"] [data-focus]').first();
-        // Answers paint on the next frame; step frames only once the answer is out, so the 50 ms claim retry stays pending.
-        await tv.eventually(async () => tv.fake.requests.some(request => request.path.includes("/recommendations/similar/")), "related read");
-        await jumpUntil(tv, 16, async () => await related.count() > 0, "related rail");
-        await related.click({ button: "right" });
+        const season = tv.page.locator('[data-focus="season:1"]');
+        await jumpUntil(tv, 16, async () => await season.count() > 0, "season chip");
+        await season.click({ button: "right" });
         await tv.page.locator(".card-menu").waitFor();
         const dialog = await owner(tv);
         await tv.jump(200);

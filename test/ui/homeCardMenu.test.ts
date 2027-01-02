@@ -123,6 +123,7 @@ test("Home card menu opens beside its card, moves only vertically, and Back retu
         await start(tv);
         await hold(tv, "recently_added", "movie:m0002");
         assert.equal(await tv.page.locator(".card-menu-scrim").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "the menu does not dim Home");
+        await menu(tv).evaluate(node => { for (const animation of node.getAnimations()) animation.finish(); });
         const origin = await card(tv, "recently_added", "movie:m0002").boundingBox();
         const panel = await menu(tv).boundingBox();
         assert.ok(origin !== null && panel !== null);

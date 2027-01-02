@@ -193,6 +193,7 @@ export function popoverIcon(symbol: PopoverSymbol, extraClass = ""): HTMLElement
     const dirClass = symbol === "chevron.left" ? " icon-backward" : symbol === "chevron.right" ? " icon-forward" : "";
     const slot = el("span", `action-popover-icon${extraClass ? ` ${extraClass}` : ""}${dirClass}`);
     slot.setAttribute("aria-hidden", "true");
+    slot.dataset.symbol = symbol;
     if (symbol === "sparkles") {
         slot.classList.add("action-popover-sparkles");
         slot.innerHTML = transportSparklesIcon();

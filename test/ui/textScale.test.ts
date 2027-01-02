@@ -488,8 +488,8 @@ const REQUESTS_ROLES: readonly Role[] = [
     [".requests-scene > .browse-text", 22, "400", "Theme/Typography.swift:31 (Tizen detail recovery notice matches siloCaption)"],
     [".requests-scene > .browse-actions .browse-button", 28, "600", "Theme/Typography.swift:17 (Tizen detail recovery button matches siloSubheadline)"],
     [".action-popover.card-menu .action-popover-row", 22, "600", "tvOS/Screens/Detail/TVActionPopoverMenu.swift:319 (RequestRecordMenu uses TVActionPopoverMenu)"],
-    [".card-alert-scrim .signin-alert-title", 38, "700", "tvOS system alert title (RequestRecordMenu remove confirmation)"],
-    [".card-alert-scrim .signin-alert-text", 26, "400", "tvOS system alert message (RequestRecordMenu remove confirmation)"],
+    [".card-alert-scrim .signin-alert-title", 32, "700", "tvOS system .alert title measured at 32pt bold (RequestRecordMenu remove confirmation)"],
+    [".card-alert-scrim .signin-alert-text", 25, "400", "tvOS system .alert body measured at 25pt regular (RequestRecordMenu remove confirmation)"],
     [".card-alert-scrim .signin-actions .browse-button", 30, "600", "tvOS system alert action button (RequestRecordMenu remove confirmation)"],
 ];
 
