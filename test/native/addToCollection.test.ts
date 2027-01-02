@@ -28,10 +28,10 @@ test("B02: uses contains_item when supported, filters manual + owned, and toggle
         status: 200,
         body: {
             items: [
-                { id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: 3, contains_item: true, poster_url: "" },
-                { id: "c2", name: "Weekend", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains_item: false, poster_url: "" },
-                { id: "c3", name: "Smart List", collection_type: "smart", creator_profile_id: "p-owner", item_count: 10, contains_item: false, poster_url: "" },
-                { id: "c4", name: "Other Profile Shared", collection_type: "manual", creator_profile_id: "p-kid", item_count: 5, contains_item: false, poster_url: "" },
+                { id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: 3, contains: true, poster_url: "" },
+                { id: "c2", name: "Weekend", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains: false, poster_url: "" },
+                { id: "c3", name: "Smart List", collection_type: "smart", creator_profile_id: "p-owner", item_count: 10, contains: false, poster_url: "" },
+                { id: "c4", name: "Other Profile Shared", collection_type: "manual", creator_profile_id: "p-kid", item_count: 5, contains: false, poster_url: "" },
             ],
             groups: [],
         },
@@ -97,7 +97,7 @@ test("B02: rejects paginated collection lists (page.has_more === true) and rolls
     );
     fake.script(LIST_CONTAINS,
         { status: 200, body: { items: [{ id: "c1", name: "A", item_count: 1, poster_url: "" }], page: { has_more: true } } },
-        { status: 200, body: { items: [{ id: "c1", name: "A", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains_item: false, poster_url: "" }], page: { has_more: false } } },
+        { status: 200, body: { items: [{ id: "c1", name: "A", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains: false, poster_url: "" }], page: { has_more: false } } },
     );
     fake.script("/collections/c1/items/movie%3Am1", problem(422, "validation_failed", "Secret server raw detail"));
 
@@ -125,9 +125,9 @@ test("B02: marks unconfirmed on network/timeout loss, reconciles, and clears on 
         { status: 200, body: { state: "available", allowed: true, contains_item: true } },
     );
     fake.script(LIST_CONTAINS,
-        { status: 200, body: { items: [{ id: "c1", name: "A", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains_item: false, poster_url: "" }] } },
+        { status: 200, body: { items: [{ id: "c1", name: "A", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains: false, poster_url: "" }] } },
         problem(400, "bad_request", "Reconciliation read failed"),
-        { status: 200, body: { items: [{ id: "c1", name: "A", collection_type: "manual", creator_profile_id: "p-owner", item_count: 2, contains_item: true, poster_url: "" }] } },
+        { status: 200, body: { items: [{ id: "c1", name: "A", collection_type: "manual", creator_profile_id: "p-owner", item_count: 2, contains: true, poster_url: "" }] } },
     );
     fake.script("/collections/c1/items/movie%3Am1", { status: 204, cut: true, text: "" });
 

@@ -303,7 +303,7 @@ export function decodeAddToCollections(value: unknown): AddToCollectionSummary[]
             itemCount: entry.item_count === undefined ? undefined : count(entry, "item_count", p),
             collectionType: optionalString(entry, "collection_type", p),
             creatorProfileId: optionalString(entry, "creator_profile_id", p) ?? optionalString(entry, "profile_id", p),
-            containsItem: optionalBoolean(entry, "contains_item", p),
+            containsItem: optionalBoolean(entry, "contains", p),
         };
     });
 }

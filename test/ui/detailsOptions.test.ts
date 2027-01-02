@@ -102,8 +102,8 @@ test("B02: Add to Collection submenu loads, toggles membership, refreshes Also i
         await tv.page.route("**/api/v2/collections?contains_item=*", route => route.fulfill({
             json: {
                 items: [
-                    { id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: inSciFi ? 4 : 3, contains_item: inSciFi, poster_url: "" },
-                    { id: "c2", name: "Weekend", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains_item: true, poster_url: "" },
+                    { id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: inSciFi ? 4 : 3, contains: inSciFi, poster_url: "" },
+                    { id: "c2", name: "Weekend", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1, contains: true, poster_url: "" },
                 ],
                 groups: [],
             },
@@ -149,7 +149,7 @@ test("B02: Add to Collection empty list shows No Personal Collections hint and B
         await tv.page.route("**/api/v2/collections?contains_item=*", route => route.fulfill({
             json: mode === "empty"
                 ? { items: [], groups: [] }
-                : { items: [{ id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: 2, contains_item: false, poster_url: "" }], groups: [] },
+                : { items: [{ id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: 2, contains: false, poster_url: "" }], groups: [] },
         }));
         await tv.page.route("**/api/v2/collections/c1/items/*", route => route.fulfill({ status: 422, json: problem(422, "validation_failed", "Raw server error").body }));
         await tv.page.locator(MOVIE).first().click();
@@ -220,7 +220,7 @@ test("B04, B05 & B50: Series More has 1-click episode watched, Watched submenu, 
         assert.equal(items.some(i => i.kind === "row" && i.key === "series-overview"), false, "B05: Show Series Info removed");
         assert.deepEqual(items.map(i => i.kind === "divider" ? "---" : i.key), [
             "episode-watched", "watched-submenu",
-            "---", "shuffle-series",
+            "---", "shuffle-season", "shuffle-series",
             "---", "favorites", "add-to-collection-submenu", "find-trailers", "translate-description", "not-interested",
         ]);
         const epRow = items[0] as { title: string; detail: string; icon: string };
@@ -275,7 +275,7 @@ test("B50: Movie More matches Apple TV order, dividers, and Not interested thumb
             },
         }));
         await tv.page.route("**/api/v2/collections/capabilities", route => route.fulfill({ json: { state: "available", allowed: true, contains_item: true } }));
-        await tv.page.route("**/api/v2/collections?contains_item=*", route => route.fulfill({ json: { items: [{ id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1200, contains_item: true, poster_url: "" }], groups: [] } }));
+        await tv.page.route("**/api/v2/collections?contains_item=*", route => route.fulfill({ json: { items: [{ id: "c1", name: "Sci-Fi", collection_type: "manual", creator_profile_id: "p-owner", item_count: 1200, contains: true, poster_url: "" }], groups: [] } }));
         await tv.page.locator(MOVIE).first().click();
         await tv.page.locator('[data-focus="more"]').click();
         await tv.page.locator('[data-focus="not-interested"]').waitFor();

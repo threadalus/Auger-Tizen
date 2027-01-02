@@ -1297,11 +1297,10 @@ export function withDetailsAlert(view: View, state: DetailsState | undefined): V
     return { name: `${view.name}:alert`, content: [...view.content, el("div", "details-alert-dim"), ...dialog], zones: [{ id: "alert", layout: buttons.length > 1 ? "column" : "row", items: buttons }], focus: { zone: "alert", key: ok.key }, back: dismiss, prepare };
 }
 
-/** TVSeriesDetailView.shuffleSeason: the season on screen, outside the series overview, once it has two episodes with files. */
+/** TVSeriesDetailView.shuffleSeason: the season on screen, once it has two episodes with files. */
 function seasonToShuffle(state: DetailsState): Season | undefined {
     const series = state.series;
     if (!state.shuffleSeasonSupported || series === undefined || series.loading || series.seasonNumber === undefined) return undefined;
-    if (state.focusedEpisodeId === undefined && !series.selectionOwnsHero) return undefined;
     const playable = (series.episodes ?? []).filter(episode => episode.seasonNumber === series.seasonNumber && (episode.files?.length ?? 0) > 0);
     return playable.length >= 2 ? series.seasons.find(season => season.seasonNumber === series.seasonNumber) : undefined;
 }

@@ -403,15 +403,9 @@ for (const [status, message] of [[409, "Nothing here can be played."], [404, "Th
         await tv.page.route("**/api/v2/shuffles", async route => { posts.push(route.request().postDataJSON()); await route.fulfill({ status, contentType: "application/problem+json", body: JSON.stringify(problem(status, "refused", "Refused").body) }); });
         await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
         await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
+        await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
         await tv.page.locator('[data-focus="more"]').click();
         const panel = tv.page.getByRole("dialog", { name: "More", exact: true });
-        assert.equal(await panel.locator('[data-focus="shuffle-season"]').count(), 0, "the series overview offers no season shuffle");
-        await tv.remote(10009);
-        await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
-        await tv.page.locator('[data-focus="next-episode"]').focus();
-        await tv.remote(DOWN); await tv.remote(DOWN);
-        await tv.eventually(async () => (await tv.focused())?.startsWith("episode:") === true, "episode focused");
-        await tv.page.locator('[data-focus="more"]').click();
         const keys = await panel.locator("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
         assert.deepEqual(keys.slice(0, 4), ["episode-watched", "watched-submenu", "shuffle-season", "shuffle-series"]);
         assert.equal(await panel.locator('[data-focus="shuffle-season"]').textContent(), "Shuffle Season 1");
