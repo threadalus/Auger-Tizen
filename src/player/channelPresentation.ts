@@ -1,7 +1,7 @@
 import type { LiveTVChannel, LiveTVOnNowProgram, LiveTVProgram } from "../contracts/v2/liveTV.ts";
 import { isolated, textIsRightToLeft } from "../i18n/direction.ts";
 import { scheduleStart, scheduleTime, type ScheduleZone } from "../ui/liveTVTime.ts";
-import { shownLocale } from "../i18n/format.ts";
+import { localizeNumerals, shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import { menuIcon } from "../ui/navigationIcon.ts";
 import { episodeLine, kindLabel, markedHeading, programMark, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
@@ -12,6 +12,7 @@ import type { NativeSession } from "../session/session.ts";
 import type { ChannelHistory } from "./channelHistory.ts";
 import type { ChannelChoice } from "./channelPages.ts";
 import type { ChannelLogoSource } from "./channelLogo.ts";
+import { clockText } from "./playerText.ts";
 import type { ChannelActions } from "./transportRow.ts";
 
 export interface ChannelPresentation extends ChannelActions {
@@ -67,7 +68,6 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
     const kind = el("span", "channel-kind");
     const badge = el("span", "channel-live-badge");
     const mark = el("span", "channel-mark");
-    const stream = station.mode === "live";
     line.append(stationLogo(station, base, footer), stationName(station), badge);
     details.append(facts, kind);
     title.after(mark);
@@ -76,7 +76,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
     let previous: LiveTVProgram | undefined;
     let locale: string | undefined;
     let rated: string | undefined;
-    return (paused: boolean, behind: boolean) => {
+    return (badgeState: "hidden" | "live" | number = "live") => {
         const item = schedule.item(station.id);
         const time = schedule.now;
         const program = stationProgram(context);
@@ -98,9 +98,13 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         }
         const broadcast = program?.isLive && program.startAt <= time && time < program.endAt;
         mark.textContent = !program || broadcast ? "" : program.isPremiere ? translate("tv.program.premiere") : program.isNew ? translate("tv.onNow.new") : "";
-        badge.hidden = behind;
-        badge.classList.toggle("paused", stream && paused);
-        badge.textContent = stream && paused ? translate("player.stats.phasePaused") : translate("tv.player.live");
+        // TVPlayerControls.swift:781-796: red Live at live (including paused live streams), grey "<duration> behind live" without dot when behind, hidden while tuning.
+        badge.hidden = badgeState === "hidden";
+        const behind = typeof badgeState === "number";
+        badge.classList.toggle("behind", behind);
+        if (badgeState !== "hidden") {
+            badge.textContent = behind ? translate("tv.live.atPosition", { duration: localizeNumerals(clockText(badgeState)) }) : translate("tv.player.live");
+        }
         return timed ? program : undefined;
     };
 }

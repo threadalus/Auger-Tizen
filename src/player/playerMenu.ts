@@ -222,6 +222,7 @@ export type PlayerMenuHost = (
     | { stream: true; controls: Pick<PlayerControls, "setVideo" | "setSleepTimer" | "selectAudio"> }
 ) & {
     readonly fixedSpeed: boolean;
+    readonly livePosition?: (() => number) | undefined;
     live(): MenuView | undefined;
     canSeek(): boolean;
     render(): void;
@@ -392,7 +393,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const modalKind = activeSubtitleDialog(tracks);
         if (searchDialogWasOpen && modalKind !== "search") menuRestoreFocus = menuRestoreFocus ?? "subtitle-search";
         searchDialogWasOpen = modalKind === "search";
-        const identity = view === undefined ? [] : [fixedSpeed, canSeek(), view.title, view.durationSeconds, view.hud, currentChapter(view.hud?.chapters ?? [], view.positionSeconds)];
+        const liveAt = host.livePosition?.();
+        const airedChapters = liveAt === undefined ? -1 : (view?.hud?.chapters ?? []).filter(chapter => chapter.seconds <= liveAt).length;
+        const identity = view === undefined ? [] : [fixedSpeed, canSeek(), view.title, view.durationSeconds, view.hud, currentChapter(view.hud?.chapters ?? [], view.positionSeconds), airedChapters];
         const key = JSON.stringify([name, tracks, aiDialog, subtitlePane, videoPicker, identity]);
         if (key !== drawn) {
             drawn = key;
@@ -422,7 +425,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             } else if (name === "playback") {
                 fillVideoPane(list, activeHud, tracks, fixedSpeed, qualityError, host.stream);
                 if (videoPicker !== undefined) overlayPicker(list, videoPicker);
-            } else fillHUDPane(list, name, activeHud, view?.positionSeconds ?? 0, clockText);
+            } else fillHUDPane(list, name, activeHud, view?.positionSeconds ?? 0, clockText, liveAt);
             if (changedPane || name === "info" || name === "stats") settlePage(list, changedPane);
             else if (!dialogOpen) {
                 list.style.scrollBehavior = "auto";

@@ -4,18 +4,23 @@ import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { heading } from "./headings.ts";
 import type { TrackView } from "./controller.ts";
-import { menuChaptersIcon, menuInfoIcon, menuSleepIcon, menuStatsIcon, playIcon } from "./playerIcons.ts";
+import { clockIcon, menuChaptersIcon, menuInfoIcon, menuSleepIcon, menuStatsIcon, playIcon } from "./playerIcons.ts";
 import { aspectLabel, chapterTitle, currentChapter, type PlayerHUD, type StatsRow, statLabel } from "./playerHUD.ts";
 import { paneColumn, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
 
-function chapterRow(chapter: PlayerChapter, index: number, current: boolean, startTime: string): HTMLButtonElement {
+function chapterRow(chapter: PlayerChapter, index: number, current: boolean, startTime: string, later: boolean): HTMLButtonElement {
     const title = chapterTitle(chapter, index);
-    const button = el("button", current ? "player-choice player-chapter-row player-choice-current" : "player-choice player-chapter-row");
+    const classes = ["player-choice", "player-chapter-row"];
+    if (current) classes.push("player-choice-current");
+    if (later) classes.push("player-chapter-later");
+    const button = el("button", classes.join(" "));
     button.type = "button";
     button.setAttribute("data-focus", `chapter:${index}`);
     button.setAttribute("aria-pressed", String(current));
-    if (current) button.setAttribute("aria-description", translate("player.hud.currentlyPlaying"));
-    const tile = el("span", "player-chapter-number", localizeNumerals(String(index + 1).padStart(2, "0")));
+    if (later) button.setAttribute("aria-description", `${translate("tv.player.notAired")}. ${translate("tv.player.goLive")}`);
+    else if (current) button.setAttribute("aria-description", translate("player.hud.currentlyPlaying"));
+    const tile = el("span", "player-chapter-number");
+    tile.append(el("span", "player-chapter-digit", localizeNumerals(String(index + 1).padStart(2, "0"))));
     const caption = el("span", "player-chapter-caption");
     if (current) {
         const playing = el("span", "player-chapter-playing");
@@ -24,11 +29,20 @@ function chapterRow(chapter: PlayerChapter, index: number, current: boolean, sta
         caption.append(playing);
     }
     caption.append(el("span", "player-chapter-title", title));
-    button.append(tile, el("span", "player-chapter-time", startTime), caption);
+    button.append(tile);
+    if (later) {
+        const badge = el("span", "player-chapter-later-badge");
+        const icon = el("span", "player-chapter-later-icon");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = clockIcon();
+        badge.append(icon, el("span", "player-chapter-later-label", translate("tv.player.notAired")));
+        button.append(badge);
+    }
+    button.append(el("span", "player-chapter-time", startTime), caption);
     return button;
 }
 
-export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: PlayerHUD | undefined, seconds: number, time: (seconds: number) => string): void {
+export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: PlayerHUD | undefined, seconds: number, time: (seconds: number) => string, livePosition?: number): void {
     if (name === "stats") {
         // PlaybackStatsPanel's tvOS two-column layout (PlaybackStatsPanel.swift:33-38, :74-89): Playback, a divider, then
         // Stream over Engine. Like HUDScrollablePane, the whole pane is one focus target that Up and Down scroll.
@@ -45,7 +59,7 @@ export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: 
     } else if (name === "chapters") {
         const chapters = hud?.chapters ?? [];
         const current = currentChapter(chapters, seconds);
-        chapters.forEach((chapter, index) => list.appendChild(chapterRow(chapter, index, index === current, time(chapter.seconds))));
+        chapters.forEach((chapter, index) => list.appendChild(chapterRow(chapter, index, index === current, time(chapter.seconds), livePosition !== undefined && chapter.seconds > livePosition)));
     }
 }
 

@@ -69,8 +69,11 @@ export function mountTransport(toggle: () => void, open: (entry: PlayerMenuEntry
     }
     function move(delta: number): void {
         const buttons = Array.from(element.querySelectorAll<HTMLButtonElement>("button")).filter(button => !button.hidden);
-        const index = buttons.findIndex(button => button === document.activeElement);
-        buttons[Math.max(0, Math.min(index + delta, buttons.length - 1))]?.focus();
+        // In RTL the transport row aligns right while Go to live stands on the physical left edge.
+        const rtl = element.closest('[dir="rtl"]') !== null;
+        const ordered = rtl && goLive && !goLive.hidden ? [goLive, ...buttons.filter(button => button !== goLive)] : buttons;
+        const index = ordered.findIndex(button => button === document.activeElement);
+        ordered[Math.max(0, Math.min(index + delta, ordered.length - 1))]?.focus();
     }
     label();
     return { element, pause, stations, menuButtons, label, update, move };

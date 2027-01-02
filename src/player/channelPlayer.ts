@@ -484,7 +484,7 @@ export function mountChannelPlayer(
         header.append(titleRow);
         element.append(header);
         const draw = mountStationLine(presentation(), header, title, true);
-        return { element, draw: () => { draw(false, true); } };
+        return { element, draw: () => { draw("hidden"); } };
     }
 
     function strip() {
