@@ -131,8 +131,8 @@ export class DetailsState {
     addToCollection: AddToCollectionModel | undefined;
     private addToCollectionEmptyHint = false;
     private addToCollectionAlertShown = false;
-    /** Called when Add to Collection mutates membership so the Details collections row refreshes. */
-    onCollectionChanged: (() => void) | undefined;
+    /** Called when Add to Collection settles a toggle so affected collection pages and the Details collections row refresh. */
+    onCollectionChanged: ((collectionId: string) => void) | undefined;
     episodeWatchedPending = false;
     get audioOpen(): boolean { return this.panel === "audio"; }
     preparingPlay = false;
@@ -754,7 +754,7 @@ export class DetailsState {
                 this.addToCollection?.stop();
                 this.addToCollectionEmptyHint = false;
                 this.addToCollectionAlertShown = false;
-                this.addToCollection = new AddToCollectionModel(this.session, targetId, () => this.onAddToCollectionChanged(), () => this.onCollectionChanged?.());
+                this.addToCollection = new AddToCollectionModel(this.session, targetId, () => this.onAddToCollectionChanged(), collectionId => this.onCollectionChanged?.(collectionId));
             }
             this.addToCollection.open();
         }

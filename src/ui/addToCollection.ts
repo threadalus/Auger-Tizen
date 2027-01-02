@@ -311,6 +311,7 @@ export class AddToCollectionModel {
                             target.itemCount = previousItemCount;
                         }
                     }
+                    this.onMembershipChanged?.(collectionId);
                 } else {
                     this.onMembershipChanged?.(collectionId);
                     this.confirmedLocal.delete(collectionId);
@@ -323,7 +324,7 @@ export class AddToCollectionModel {
             this.pendingMutations = Math.max(0, this.pendingMutations - 1);
             this.mutationGeneration++;
             this.busyIds.delete(collectionId);
-            this.changed();
+            if (!this.stopped) this.changed();
         }
 
         if (!this.stopped && this.pendingMutations === 0 && this.identity() === startIdentity) {

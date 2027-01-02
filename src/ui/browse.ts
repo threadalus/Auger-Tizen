@@ -58,7 +58,7 @@ import { HomeEnrichment } from "./homeEnrichment.ts";
 import { el } from "./screen.ts";
 import { discoveryState, libraryScope, librarySectionQuery, readDiscovery, readSections, type LibraryMode, type VideoScope } from "./libraryDiscovery.ts";
 import { arrangeWatchlist, availablePersonalFilters, matchesPersonalFilter, personalEndCanReenter, readPersonalPage, resolvePersonalFilter, type PersonalFilter } from "./personalLists.ts";
-import type { CatalogQueryRequest } from "../contracts/v2/discovery.ts";
+import type { CatalogQueryRequest, LibraryCollections } from "../contracts/v2/discovery.ts";
 import type { Arrival, FocusReader } from "./browseEnv.ts";
 import type { BrowseSignal } from "./browseSignals.ts";
 import { createBrowseAdapter, hasData, isBrowseShellRoot, isRequestsHub, markEntryStale, pushProfileDestination, tabFocus } from "./browseNavigation.ts";
@@ -315,6 +315,21 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // One Browse mount belongs to one Authority. Only page one survives a pop.
     const collectionPages = new Map<string, CatalogPage>();
     const collectionKey = ({ source, library }: CollectionRoute): string => JSON.stringify([source.groupKind, source.id, library.id, library.type]);
+    const userCollectionKeyPrefix = (collectionId: string): string => `${JSON.stringify(["user_collections", collectionId]).slice(0, -1)},`;
+    const discardCollectionPages = (collectionId: string): void => {
+        const prefix = userCollectionKeyPrefix(collectionId);
+        for (const key of [...collectionPages.keys()]) {
+            if (key.startsWith(prefix)) collectionPages.delete(key);
+        }
+    };
+    const sectionsHoldCollection = (sections: readonly HomeSection[] | undefined, collectionId: string): boolean =>
+        sections?.some(section =>
+            section.sectionType === "collection"
+            || section.sectionType === "user_collection"
+            || section.collections?.some(card => card.source === "user" && card.id === collectionId) === true,
+        ) === true;
+    const libraryCollectionsHold = (collections: LibraryCollections | undefined, collectionId: string): boolean =>
+        collections?.groups?.some(group => group.kind === "user_collections" && group.collections.some(card => card.id === collectionId)) === true;
     const personalSnapshots = new WeakMap<Extract<Route, { kind: "personal" }>, SectionSnapshot>();
     // Without allowAudiobooks the stored `nav.show_audiobooks` choice is never read, so no earlier opt-in brings the tab back.
     const showAudiobooks = allowAudiobooks ? new ShowAudiobooks(options.publicStorage, `silo.nav.showAudiobooks:${JSON.stringify([server.server.serverId, session.account?.id ?? "", session.activeProfile.id])}`) : undefined;
@@ -493,6 +508,34 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     entry.data.sections = removingDismissed(entry.data.sections, signal);
                     const pending = pendingHomeSections.get(entry);
                     if (pending !== undefined) pendingHomeSections.set(entry, removingDismissed(pending, signal));
+                }
+                return;
+            case "collection.membership":
+                // Apple CollectionDetailView.swift:57-60 & CollectionsView.swift:831-834:
+                // refresh only the affected personal collection (plus sections/tabs that display it), never unrelated pages.
+                if (isCollectionRoute(entry) && entry.source.groupKind === "user_collections" && entry.source.id === signal.collectionId) {
+                    entry.stale = true;
+                    if (visible && !torn && !playing && !cardActions.active && !requestMenu.active && settingsScreen === undefined && !entry.placement?.menuVisible) {
+                        loadCollection(entry, false);
+                    }
+                    return;
+                }
+                if (isSectionRoute(entry) && (entry.kind === "homeSection" ? entry.isCollection : entry.source.isCollection)) {
+                    const scope = sectionCatalog(entry).shuffleScope;
+                    if (scope === undefined || (scope.kind === "user_collection" && scope.id === signal.collectionId)) entry.stale = true;
+                    return;
+                }
+                if (entry.kind === "home" && sectionsHoldCollection(entry.data?.sections ?? pendingHomeSections.get(entry), signal.collectionId)) {
+                    entry.stale = true;
+                    return;
+                }
+                if (entry.kind === "library") {
+                    if (entry.discovery?.mode === "Collections" && libraryCollectionsHold(entry.discovery.data?.collections, signal.collectionId)) {
+                        entry.stale = true;
+                    } else if (entry.discovery?.mode === "Recommended" && sectionsHoldCollection(entry.discovery.data?.sections, signal.collectionId)) {
+                        entry.stale = true;
+                    }
+                    return;
                 }
                 return;
         }
@@ -1882,9 +1925,28 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         details.presentsAlerts = true;
         details.notInterestedStore = notInterestedStore;
         details.readStamp = readStamps.get(current) ?? 0;
+        details.onCollectionChanged = collectionId => {
+            if (torn) return;
+            if (top() === current) current.data?.collections?.refresh();
+            invalidateCollectionMembership(collectionId);
+        };
         details.offerCatchMeUp(clock);
         resolutionCap.ensure();
         return details;
+    };
+
+    /**
+     * CollectionPlacementModel.invalidateMembership (silo-apple b4e4855e:1011-1024):
+     * drop cached pages for this personal collection (standalone and library-scoped) and mark affected routes stale.
+     */
+    const invalidateCollectionMembership = (collectionId: string): void => {
+        discardCollectionPages(collectionId);
+        const homeSections = (home.kind === "home" ? home.data?.sections : undefined) ?? pendingHomeSections.get(home) ?? cache.peek(operations.listHomeSections());
+        if (sectionsHoldCollection(homeSections, collectionId)) {
+            homeRealtime?.clearPendingRefresh();
+            cache.discard(operations.listHomeSections());
+        }
+        browseStack.publish({ kind: "collection.membership", collectionId });
     };
 
     /** On its own so the callback holds only its page; made where a page replaces another, it would keep the replaced one in memory. */
@@ -2529,11 +2591,18 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const items = page.items.filter(card => destinationOf(card) !== undefined);
             return { ...page, items, totalExact: page.totalExact && items.length === page.items.length };
         }, signal, !append && !route.stale ? "check" : "collection"), snapshot => {
+            const focus = host.focused();
+            const oldItems = route.snapshot?.page.items ?? [];
+            const oldIndex = focus?.zone === "grid" ? oldItems.findIndex(item => item.id === focus.key) : -1;
             route.snapshot = snapshot;
             delete route.retryAttempt;
             if (snapshot.firstPage) collectionPages.set(collectionKey(route), snapshot.firstPage);
             route.error = undefined;
-            return host.focused();
+            if (focus?.zone === "grid" && oldIndex >= 0 && !snapshot.page.items.some(item => item.id === focus.key)) {
+                const nearby = snapshot.page.items[Math.min(oldIndex, snapshot.page.items.length - 1)];
+                if (nearby !== undefined) return { zone: "grid", key: nearby.id };
+            }
+            return focus;
         }, previous !== undefined);
         if (previous !== undefined) {
             const focus = host.focused();
@@ -2659,6 +2728,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }, () => pendingHomeLibraries ?? (home.kind === "home" ? home.data?.libraries : undefined) ?? [], focus => {
             if (top() !== route) return;
             render(focus === "more" ? { zone: "controls", key: "more" } : focus === "menu" ? undefined : host.focused());
+            if (focus === "more" && route.stale && isCollectionRoute(route) && !playing && !cardActions.active && !requestMenu.active && settingsScreen === undefined) {
+                loadCollection(route, false);
+            }
         }, scope => {
             if (scope?.kind !== "library") {
                 homeRealtime?.clearPendingRefresh();

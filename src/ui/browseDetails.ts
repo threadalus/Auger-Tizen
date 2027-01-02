@@ -506,7 +506,6 @@ function trailerStatus(state: DetailsState | undefined): HTMLElement | undefined
 }
 
 export function itemView(detail: ItemDetail, seasons: readonly Season[], context: ViewContext, play: (request: PlayRequest) => void, back: () => void, state?: DetailsState, boxSet?: BoxSetRowState, collections?: ItemCollectionsRowState): View {
-    if (state !== undefined) state.onCollectionChanged = collections === undefined ? undefined : () => collections.refresh();
     detail = state === undefined ? detail : { ...detail, versions: state.detail.versions };
     const parts = detail.type === "series" ? heroParts(state) : undefined;
     const description = descriptionFor(detail, context, state, parts?.selected);

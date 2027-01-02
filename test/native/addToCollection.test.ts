@@ -90,7 +90,7 @@ test("B02: falls back to catalog item collections when contains_item is absent, 
 });
 
 test("B02: rejects paginated collection lists (page.has_more === true) and rolls back refused writes with Auger error copy", async () => {
-    const { fake, model } = await setup();
+    const { fake, model, mutated } = await setup();
     fake.script(CAPS,
         { status: 200, body: { state: "available", allowed: true, contains_item: true } },
         { status: 200, body: { state: "available", allowed: true, contains_item: true } },
@@ -115,10 +115,11 @@ test("B02: rejects paginated collection lists (page.has_more === true) and rolls
     assert.ok(model.errorMessage !== undefined);
     assert.doesNotMatch(model.errorMessage, /Secret server raw detail/, "never echoes raw server problem detail (P37)");
     assert.equal(model.unconfirmedIds.size, 0);
+    assert.deepEqual(mutated, ["c1"], "notifies affected collection on refused rollback so cached pages recheck server truth");
 });
 
 test("B02: marks unconfirmed on network/timeout loss, reconciles, and clears on authoritative confirmation", async () => {
-    const { fake, model } = await setup();
+    const { fake, model, mutated } = await setup();
     fake.script(CAPS,
         { status: 200, body: { state: "available", allowed: true, contains_item: true } },
         { status: 200, body: { state: "available", allowed: true, contains_item: true } },
@@ -135,6 +136,7 @@ test("B02: marks unconfirmed on network/timeout loss, reconciles, and clears on 
     await model.toggle("c1");
     assert.equal(model.hasMutationError, true);
     assert.equal(model.unconfirmedIds.has("c1"), true, "kept disabled while reconciliation also failed");
+    assert.deepEqual(mutated, ["c1"], "invalidates affected collection on uncertain network loss");
 
     await model.load();
     assert.equal(model.hasLoaded, true);
