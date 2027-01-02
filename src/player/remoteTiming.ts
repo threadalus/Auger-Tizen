@@ -99,6 +99,8 @@ const NOTICE = 0.35;
 /** Waiting longer than this for the leader is a seek in the wrong place. */
 const LONGEST_HOLD = 8;
 const LONGEST_SEEK = LONGEST_HOLD - 0.5;
+/** A start this little off the parked frame needs no seek. */
+const ON_HAND = 0.002;
 /** How far ahead to park when the whole group seeks: the leader takes its time to land as well. */
 export const GROUP_MARGIN = 1.5;
 
@@ -156,7 +158,7 @@ export class RemoteFollowing {
         if (!screen.isRolling) return leaderLine.isSteady ? this.start(screen, line, duration, now) : WAIT;
         const drift = Math.abs(leader - screen.position);
         if (drift <= TOLERANCE[Math.min(this.misses, TOLERANCE.length - 1)]!) {
-            this.isSettled = now >= this.nextFix;
+            this.isSettled = now >= this.nextFix || now > this.startsAt + 5;
             // One that always lands late would otherwise stop again and again.
             if (now > this.nextFix && drift <= TOLERANCE[0]) this.misses = 0;
             return WAIT;
@@ -172,7 +174,8 @@ export class RemoteFollowing {
         const meets = screen.position - line;
         if (meets - now > LONGEST_HOLD) return this.park(now + line, screen, duration, now);
         if (meets - now > NOTICE + screen.lead) return WAIT;
-        return meets >= now + screen.lead ? this.starts(meets) : this.park(now + line, screen, duration, now);
+        const earliest = now + screen.lead;
+        return meets >= earliest - ON_HAND ? this.starts(Math.max(meets, earliest)) : this.park(now + line, screen, duration, now);
     }
 
     private starts(when: number): RemoteStep {
