@@ -2393,6 +2393,7 @@ test("a live channel paused for too long stays paused, and Play goes back to liv
         assert.equal(await tv.page.locator('.channel-stream [data-focus="pause"]').getAttribute("aria-label"), "Play");
         assert.equal(await tv.page.locator(".channel-live-badge").innerText(), "Paused");
         assert.equal(paths(tv).filter(path => path === liveStart).length, 1);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/long-pause.png", animations: "disabled", omitBackground: true });
         tv.fake.scripted.set(heartbeat, [{ status: 200, body: ready }]);
         await tv.remote(10252);
         await message(tv, "Reconnecting");
@@ -2403,6 +2404,7 @@ test("a live channel paused for too long stays paused, and Play goes back to liv
         await tv.eventually(async () => await transportState(tv) === "PLAYING", "restarted live playback");
         assert.equal(await notice.innerText(), "You were paused for longer than this channel keeps. Playing live again.");
         assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/long-pause-back.png", animations: "disabled", omitBackground: true });
         await tv.jump(7999);
         assert.equal(await notice.isVisible(), true);
         await tv.jump(1);
