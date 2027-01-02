@@ -231,6 +231,8 @@ for (const [language, enter, leave] of [["ar", LEFT, RIGHT], ["en", RIGHT, LEFT]
     test(`a library's sections open on its ${language === "ar" ? "left" : "right"} with ${language === "ar" ? "Left" : "Right"}, and the opposite key returns`, async () => {
         await withHome(language === "ar" ? { stored: "ar" } : {}, async tv => {
             if (language === "ar") await waitForDirection(tv, "rtl");
+            const firstCard = await tv.page.locator('.browse > .skyline-content .browse-card').first().getAttribute("data-focus");
+            assert.ok(firstCard);
             await tv.page.locator('[data-focus="movies"]').focus();
             await tv.remote(DOWN);
             const panel = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
@@ -244,6 +246,22 @@ for (const [language, enter, leave] of [["ar", LEFT, RIGHT], ["en", RIGHT, LEFT]
             assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".skyline-flyout") !== null), true, "focus is in the sections");
             await tv.remote(leave);
             assert.equal(await tv.focused(), library, "the opposite key returns to the library");
+            // Down past the last library row exits the cascade into Home content in both directions.
+            const rows = await panel.locator("[data-focus]").count();
+            for (let step = 0; step < rows; step++) await tv.remote(DOWN);
+            assert.equal(await tv.focused(), firstCard, "Down past the last library exits to content");
+            assert.equal(await panel.isVisible(), false);
+            assert.equal(await tv.page.locator(".skyline-flyout").isVisible(), false);
+            // Entering the flyout and pressing Down past Collections closes both panels too.
+            await tv.page.locator('[data-focus="movies"]').focus();
+            await tv.remote(DOWN);
+            await tv.remote(enter);
+            await tv.remote(DOWN);
+            await tv.remote(DOWN);
+            await tv.remote(DOWN);
+            assert.equal(await tv.focused(), firstCard, "Down past the flyout exits to content");
+            assert.equal(await panel.isVisible(), false);
+            assert.equal(await tv.page.locator(".skyline-flyout").isVisible(), false);
         });
     });
 }
