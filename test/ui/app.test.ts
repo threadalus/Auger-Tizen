@@ -486,8 +486,10 @@ appTest("Switch Profile still shows one PIN-less profile", async tv => {
     await signIn(tv);
     const owner = profileItems(tv).find(item => item.id === "p-owner");
     assert.ok(owner);
-    tv.fake.profiles = { ...tv.fake.profiles, items: [owner] };
+    const readsBefore = tv.fake.requests.filter(r => r.path === "/profiles").length;
     await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/profiles").length > readsBefore, "menu open refresh");
+    tv.fake.profiles = { ...tv.fake.profiles, items: [owner] };
     await tv.page.locator('[data-focus="switch-profile"]').click();
     await tv.page.locator('[data-screen="profiles"]').waitFor();
     assert.equal(await tv.page.locator(".profile-avatar").count(), 1);
@@ -706,8 +708,10 @@ appTest("Back from Add Profile's form returns to Home with the open profile and 
 // profile added elsewhere since the count was cached opens the picker, as Switch Profile does.
 appTest("Add Profile opens the picker when the fresh list holds more than one profile", async tv => {
     const household = await signInWithOneProfile(tv);
-    tv.fake.profiles = { ...tv.fake.profiles, items: household };
+    const readsBefore = tv.fake.requests.filter(r => r.path === "/profiles").length;
     await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/profiles").length > readsBefore, "menu open refresh");
+    tv.fake.profiles = { ...tv.fake.profiles, items: household };
     await tv.page.locator('[data-focus="add-profile"]').click();
     await tv.page.locator('[data-screen="profiles"]').waitFor();
     assert.equal(await tv.page.locator('[data-screen="profiles"] .profile-avatar').count(), household.length);
@@ -1194,7 +1198,7 @@ appTest("Sign Out confirmation traps focus and cancellation preserves the sessio
     await tv.page.evaluate(() => window.appHarness.storage.setItem("silo.native.serverBranding.v1", JSON.stringify({ "https://silo.example.test": { serverName: "Living room library" } })));
     const writes = tv.fake.requests.filter(request => request.method !== "GET").length;
     await tv.page.locator('[data-focus="profiles"]').click();
-    assert.equal(await tv.page.locator(".skyline-profile-server").textContent(), "LIVING ROOM LIBRARY");
+    assert.equal(await tv.page.locator(".skyline-profile-server").textContent(), "Living room library");
     assert.equal(await tv.focused(), "history");
     await tv.page.locator('[data-focus="signout"]').focus();
     const focusColors = await tv.page.locator('[data-focus="signout"]').evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
@@ -3366,12 +3370,12 @@ appTest("the profile menu opens without changing content, stays dismissed after 
     await tv.page.clock.pauseAt(await tv.page.evaluate(() => Date.now() + 1000));
     const requests = tv.fake.requests.length;
     await tv.page.locator('[data-focus="profiles"]').focus();
-    await tv.jump(249);
+    await tv.jump(119);
     assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), false);
     await tv.jump(1);
     assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), true);
     assert.equal(await tv.focused(), "profiles");
-    assert.equal(tv.fake.requests.length, requests);
+    assert.deepEqual(tv.fake.requests.slice(requests).filter(r => r.path !== "/profiles"), []);
     await tv.page.keyboard.press("ArrowDown");
     assert.equal(await tv.focused(), "history");
     await tv.remote(10009);

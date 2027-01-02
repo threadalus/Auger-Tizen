@@ -975,6 +975,12 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .skyline-wordmark { display: block; width: 96px; height: auto; }
 .skyline-tabs { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 300px); }
 .skyline-roots { display: flex; gap: 8px; min-width: 0; overflow-x: hidden; }
+/* TVTopMenuBar.swift:488-526, :568-573 (silo-apple b4e4855e): with Live TV, use the full wordmark-cleared lane and
+   try a compact centered cluster (4 px gap, 24 pt font, 18 pt horizontal inset) before falling back to scrolling. */
+.browse-nav .skyline-tabs.skyline-tabs-wide { max-width: calc(100% - 208px); }
+.browse-nav .skyline-tabs.skyline-tabs-compact { gap: 4px; max-width: calc(100% - 208px); }
+.browse-nav .skyline-tabs.skyline-tabs-compact .skyline-roots { gap: 4px; }
+.browse-nav .skyline-tabs.skyline-tabs-compact .skyline-roots .browse-button { padding: 0 17px; font-size: calc(24px * var(--silo-sf-cap-scale)); }
 /* Apple caps the label at 260 inside 29 px of padding, so a capsule reaches 318 (TVTopMenuBar.swift:444-446). At the
    cap-scaled size untracked Inter runs within 1.4% of SF Pro 26 semibold for every tab title, so no tracking is set. */
 .skyline-roots .browse-button { flex-shrink: 0; max-width: 318px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -983,10 +989,9 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .browse-nav .skyline-tabs .skyline-search { flex-shrink: 0; margin: 0; }
 .skyline-tools { margin-inline-start: auto; display: flex; align-items: center; }
 /* Apple's 29 px tab inset includes the capsule edge. Labels are 26 pt semibold, white at 62% resting and white selected
-   (SiloTheme.swift:189, TVTopMenuBar.swift:440,508-512). TVTopMenuCapsuleChrome springs on focus,
-   spring(response: 0.35, dampingFraction: 0.85), which this curve follows within 1.6%; a selection change alone eases
-   over 0.18 s (TVTopMenuBar.swift:762-763, SiloTheme.swift:173). */
-.browse-nav .browse-button { height: 56px; margin: 0; margin-inline-end: 8px; padding: 0 28px; border: 1px solid transparent; border-radius: 40px; background: transparent; color: rgba(255,255,255,.62); font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; transition: background-color 320ms cubic-bezier(.3,.25,.2,1.02), border-color 320ms cubic-bezier(.3,.25,.2,1.02), color 320ms cubic-bezier(.3,.25,.2,1.02); }
+   (SiloTheme.swift:189, TVTopMenuBar.swift:568-575). TVTopMenuCapsuleChrome eases focus over fastDuration (0.12 s ease-out)
+   so highlights track sweeps without trailing; a selection change alone eases over 0.18 s (TVTopMenuBar.swift:938-944). */
+.browse-nav .browse-button { height: 56px; margin: 0; margin-inline-end: 8px; padding: 0 28px; border: 1px solid transparent; border-radius: 40px; background: transparent; color: rgba(255,255,255,.62); font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
 .browse-nav .browse-button[data-selection-motion] { transition-duration: 180ms; transition-timing-function: ease-in-out; }
 .browse-nav .browse-button[aria-current="page"], .browse-nav .browse-button[aria-expanded="true"] { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.1); color: #fff; }
 .browse .browse-button:focus { background: #fff; color: #000; box-shadow: none; border-color: #fff; }
@@ -1013,20 +1018,19 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .navigation-avatar-fallback { font-size: calc(var(--avatar-size) * .34); font-weight: 600; }
 .navigation-avatar-person { width: calc(var(--avatar-size) * .297); height: calc(var(--avatar-size) * .323); fill: currentColor; color: var(--silo-secondary); }
 .navigation-avatar-emoji .navigation-avatar-fallback { font-size: calc(var(--avatar-size) * .45); font-weight: 400; }
-:is(.skyline-selector, .skyline-selector-leaving) .skyline-menu-header, .skyline-menu-header { padding: 8px 16px 10px; color: rgba(255,255,255,.38); font-family: var(--silo-mono); font-size: 14px; line-height: 18px; letter-spacing: 3.64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skyline-menu-icon { width: 30px; height: 24px; flex-shrink: 0; }
 /* navigationIcon.ts menuIcon: a filled glyph keeps the line icon's box but may overrun it, as SF Symbols overrun their frame. */
 .skyline-menu-icon-filled { overflow: visible; }
 .skyline-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skyline-menu-trailing { width: 17px; height: 17px; flex-shrink: 0; opacity: .5; }
 .skyline-profile-header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; margin-bottom: 10px; }
-/* The menu header's 44 pt avatar sits on white 16% with a white initial (TVTopMenuBar.swift:1226-1233). */
+/* The menu header's 52 pt avatar sits on white 16% with a white initial (silo-apple b4e4855e TVTopMenuBar.swift:1325-1334). */
 .skyline-profile-header .navigation-avatar { background: rgba(255,255,255,.16); color: #fff; }
 .skyline-profile-labels { min-width: 0; }
-/* 24 pt semibold (TVTopMenuBar.swift:1438 at silo-apple f70e16a). */
-.skyline-profile-title { font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 29px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* SF Mono 14 tracked 1.4, 2 pt under the name (TVTopMenuBar.swift:1235-1245 at silo-apple 5780c84). Roboto Mono advances 0.6em to SF Mono's 0.618em, so the line adds the 0.25 px difference. */
-.skyline-profile-server { margin-top: 2px; font-family: var(--silo-mono); font-size: 14px; line-height: 17px; letter-spacing: 1.65px; color: rgba(255,255,255,.38); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 24 pt semibold (silo-apple b4e4855e TVTopMenuBar.swift:1337-1340). */
+.skyline-profile-title { font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 1.2476; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 19 pt proportional regular white at 75%, 2 pt under the name (silo-apple b4e4855e TVTopMenuBar.swift:1342-1347, SiloTheme.swift:155). */
+.skyline-profile-server { margin-top: 2px; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 1.2499; color: rgba(255,255,255,.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skyline-menu-divider { height: 1px; background: rgba(255,255,255,.12); margin: 10px 12px; }
 :is(.skyline-selector, .skyline-selector-leaving) .skyline-destructive { color: #ff453a; }
 :is(.skyline-selector, .skyline-selector-leaving) .skyline-destructive:focus { background: #fff; color: #000; }
@@ -1058,8 +1062,6 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button.skyline-menu-item { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 14px 16px; line-height: 26px; font-weight: 600; }
 /* .padding(14).frame(width: 460): the padding is inside the 460 (TVTopMenuBar.swift:1040-1041, :1216-1217). */
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="for_you"], :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="profile"] { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
-/* TVSkylinePanelHeader: 14 pt monospaced, tracking 0.26 × size (TVTopMenuBar.swift:833-834; SiloTheme.swift:218). */
-:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="for_you"] .skyline-menu-header { padding-bottom: 2px; font-size: calc(14px * var(--silo-sf-cap-scale)); letter-spacing: calc(14px * var(--silo-sf-cap-scale) * .26); }
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="for_you"] .skyline-menu-item, :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="profile"] .skyline-menu-item { min-height: 54px; }
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="profile"] .skyline-profile-header { margin-bottom: 0; }
 /* TVProfileDropdown.actionButton (TVTopMenuBar.swift:1264-1285 at silo-apple 5780c84): 22 pt semibold SF Pro draws a 27 pt line, so with 14 pt padding a row is 55 tall and the 10 pt stack spacing makes a 65 px pitch. */

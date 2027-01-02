@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { FakeRequests } from "../native/support/fakeRequests.ts";
-import type { Reply } from "../native/support/fakeSilo.ts";
+import { fixture, type Reply } from "../native/support/fakeSilo.ts";
 import { PRIMARY_MENU_KEY, type PrimaryMenu } from "../../src/contracts/v2/navigation.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
 import { afterPaint, jumpUntil, suiteBrowser, openTv, homeDetailsRead, type Tv } from "./support/tv.ts";
@@ -130,23 +130,24 @@ for (const root of ["home", "movies"] as const) test(`Settings Back from ${root}
     } finally { await tv.page.context().close(); }
 });
 
-test("Down from the avatar enters the open profile menu and leaves it for Continue Watching after Back", async () => {
+test("Down from the avatar enters the open profile menu and still opens it after Back while Back suppresses auto-dwell", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv);
         await tv.page.locator('[data-focus="profiles"]').focus();
-        await tv.jump(250);
+        await tv.jump(120);
         assert.equal(await tv.page.locator('[data-focus="profiles"]').getAttribute("aria-expanded"), "true", "focus opens the profile menu");
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "history", "Down enters History, the first row, while the menu is open");
         await tv.remote(10009);
         assert.equal(await tv.focused(), "profiles");
         assert.equal(await tv.page.locator('[data-focus="profiles"]').getAttribute("aria-expanded"), "false");
+        await tv.jump(250);
+        assert.equal(await tv.page.locator(".skyline-selector:not(.skyline-flyout)").isVisible(), false, "Back suppresses auto-dwell");
         await tv.page.keyboard.press("ArrowDown");
-        assert.equal(await tv.focused(), "movie:m0001", "after Back, Down reaches the first Continue Watching card");
-        assert.equal(await tv.page.evaluate(() => document.activeElement?.closest("[data-section]")?.getAttribute("data-section")), "continue_watching");
-        assert.equal(await tv.page.locator('[data-focus="profiles"]').getAttribute("aria-expanded"), "false", "the menu stays closed");
-        assert.equal(await tv.page.locator(".skyline-selector:not(.skyline-flyout)").isVisible(), false);
+        assert.equal(await tv.focused(), "history", "Down on the avatar after Back still opens and enters History");
+        assert.equal(await tv.page.locator('[data-focus="profiles"]').getAttribute("aria-expanded"), "true");
+        assert.equal(await tv.page.locator(".skyline-selector:not(.skyline-flyout)").isVisible(), true);
     } finally { await tv.page.context().close(); }
 });
 
@@ -221,24 +222,29 @@ test("profile menu rows keep Apple's 55 px height, 65 px pitch and 76 px step ac
                 height: Math.round(panel.getBoundingClientRect().height * 10) / 10,
             };
         });
-        assert.deepEqual(layout.header, [14, 64]);
-        assert.deepEqual(layout.server, [53, 17], "the server line sits 2 px under the name");
-        assert.deepEqual(layout.rows, [[88, 55], [153, 55], [229, 55], [294, 55], [359, 55]], "History, Requests | Settings, Switch Profile, Sign Out");
-        assert.deepEqual(layout.divider, [218, 1]);
-        assert.equal(layout.height, 428);
+        assert.deepEqual(layout.header, [14, 70]);
+        assert.deepEqual(layout.server, [53, 23], "the server line sits 2 px under the name");
+        assert.deepEqual(layout.rows, [[94, 55], [159, 55], [235, 55], [300, 55], [365, 55]], "History, Requests | Settings, Switch Profile, Sign Out");
+        assert.deepEqual(layout.divider, [224, 1]);
+        assert.equal(layout.height, 434);
     } finally { await tv.page.context().close(); }
 });
 
-// The header's server line is SF Mono 14 with tracking 1.4 (TVTopMenuBar.swift:1240-1245). Roboto Mono advances 0.6em
-// to SF Mono's 0.618em, so the line adds the 0.25 px difference to Apple's tracking.
-test("the profile header's server line is the bundled mono face at Apple's tracking", async () => {
+// The header's server line is 19 pt proportional regular at white 75%, normal case (silo-apple b4e4855e TVTopMenuBar.swift:1335-1347, SiloTheme.swift:155).
+test("the profile header's server line uses Apple's 19 pt proportional regular 75% white styling", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv);
         await tv.page.locator('[data-focus="profiles"]').focus();
-        await tv.jump(250);
-        const style = await tv.page.locator(".skyline-profile-server").evaluate(node => { const css = getComputedStyle(node); return [css.fontFamily.split(",")[0]?.replace(/"/g, ""), css.fontSize, css.letterSpacing]; });
-        assert.deepEqual(style, ["Roboto Mono", "14px", "1.65px"]);
+        await tv.jump(120);
+        const style = await tv.page.locator(".skyline-profile-server").evaluate(node => {
+            const css = getComputedStyle(node);
+            return { font: css.fontFamily.split(",")[0]?.replace(/"/g, ""), size: parseFloat(css.fontSize), weight: css.fontWeight, color: css.color };
+        });
+        assert.equal(style.font, "Inter");
+        assert.ok(Math.abs(style.size - 19 * 0.9685) < 0.05, `server size ${style.size}`);
+        assert.equal(style.weight, "400");
+        assert.equal(style.color, "rgba(255, 255, 255, 0.75)");
     } finally { await tv.page.context().close(); }
 });
 
@@ -287,7 +293,7 @@ test("Music is library-gated and opens an explicit unavailable page without vide
         assert.equal(await tv.focused(), "music");
         await tv.remote(10009);
         assert.equal(await tv.page.locator('.browse').getAttribute("data-view"), "home");
-        assert.equal(await tv.focused(), "movie:m0001");
+        assert.equal(await tv.focused(), "home", "Back on non-Home tab keeps focus on the Home tab (B18)");
     } finally { await tv.page.context().close(); }
 });
 
@@ -452,7 +458,7 @@ test("the For You menu is 460 wide, centred under its tab, with filled icons, sc
         assert.equal(await tv.focused(), "watchlist");
         const panel = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
         assert.equal(await panel.getAttribute("aria-label"), "For You menu");
-        assert.equal(await panel.locator(".skyline-menu-header").getAttribute("aria-hidden"), "true");
+        assert.equal(await panel.locator(".skyline-menu-header").count(), 0, "For You omits any visible header (TVTopMenuBar.swift:1066-1096)");
         const box = await panel.evaluate(node => node.getBoundingClientRect().width);
         const tabBox = await tab.evaluate(node => { const rect = node.getBoundingClientRect(); return rect.left + rect.width / 2; });
         const left = await panel.evaluate(node => node.getBoundingClientRect().left);
@@ -463,18 +469,14 @@ test("the For You menu is 460 wide, centred under its tab, with filled icons, sc
         }
         const scale = 0.9685;
         const label = await panel.locator('[data-focus="watchlist"] .skyline-menu-label').evaluate(node => parseFloat(getComputedStyle(node).fontSize));
-        const header = await panel.locator(".skyline-menu-header").evaluate(node => ({ font: getComputedStyle(node).fontFamily, size: parseFloat(getComputedStyle(node).fontSize), tracking: parseFloat(getComputedStyle(node).letterSpacing) }));
         assert.ok(Math.abs(label - 22 * scale) < 0.01, `row label ${label}`);
-        assert.match(header.font, /Roboto Mono/, "TVTopMenuBar panel header uses --silo-mono instead of generic monospace");
-        assert.ok(Math.abs(header.size - 14 * scale) < 0.01, `header ${header.size}`);
-        assert.ok(Math.abs(header.tracking - 14 * scale * 0.26) < 0.01, `header tracking ${header.tracking}`);
         await tv.page.locator('[data-focus="movies"]').focus();
         await tv.remote(40);
         await tv.page.locator('.skyline-selector [data-focus="section:browse"]').click();
         await tv.page.locator(".browse.library-browse").waitFor();
         await tab.focus();
         await tv.remote(40);
-        assert.match(await panel.locator(".skyline-menu-header").evaluate(node => getComputedStyle(node).fontFamily), /Roboto Mono/, "panel header keeps --silo-mono over Library Browse");
+        assert.equal(await panel.locator(".skyline-menu-header").count(), 0, "For You stays headerless over Library Browse");
     } finally { await tv.page.context().close(); }
 });
 
@@ -691,14 +693,13 @@ test("a deferred menu keeps root focus when leaving a passive dropdown horizonta
     } finally { held.release(); await tv.page.context().close(); }
 });
 
-test("horizontal navigation between passive dropdowns keeps normal dwell", async () => {
+test("horizontal navigation between passive dropdowns switches immediately at 0 ms", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv);
         await tv.page.locator('[data-focus="movies"]').focus();
-        await tv.jump(250);
+        await tv.jump(120);
         await tv.remote(39);
-        await tv.jump(250);
         assert.equal(await tv.focused(), "series");
         assert.equal(await tv.page.locator(".skyline-selector:not(.skyline-flyout)").evaluate(node => (node as HTMLElement).hidden), false);
         assert.equal(await tv.page.locator(".skyline-selector:not(.skyline-flyout)").getAttribute("aria-label"), "Shows sections");
@@ -958,7 +959,7 @@ test("on Home, Back from Search, a tab or the avatar returns to the Home tab bef
     } finally { await tv.page.context().close(); }
 });
 
-test("tabs use Apple's white label colours, cap-scaled size, 318 px capsule cap and spring", async () => {
+test("tabs use Apple's white label colours, cap-scaled size, 318 px capsule cap and 120 ms ease-out focus curve", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv);
@@ -967,7 +968,7 @@ test("tabs use Apple's white label colours, cap-scaled size, 318 px capsule cap 
             return { color: computed.color, size: computed.fontSize, tracking: computed.letterSpacing, maxWidth: computed.maxWidth, property: computed.transitionProperty, duration: computed.transitionDuration, easing: computed.transitionTimingFunction };
         });
         const movies = await style("movies");
-        assert.deepEqual(movies, { color: "rgba(255, 255, 255, 0.62)", size: "25.181px", tracking: "normal", maxWidth: "318px", property: "background-color, border-color, color", duration: "0.32s, 0.32s, 0.32s", easing: [SPRING_EASING, SPRING_EASING, SPRING_EASING].join(", ") });
+        assert.deepEqual(movies, { color: "rgba(255, 255, 255, 0.62)", size: "25.181px", tracking: "normal", maxWidth: "318px", property: "background-color, border-color, color", duration: "0.12s, 0.12s, 0.12s", easing: "ease-out, ease-out, ease-out" });
         assert.equal((await style("home")).color, "rgb(255, 255, 255)", "the selected tab is white");
         assert.equal((await style("search")).color, "rgba(255, 255, 255, 0.62)", "the resting magnifier is white at 62%");
         assert.deepEqual(await tv.page.locator(".browse-nav").evaluate(node => [getComputedStyle(node).transitionDuration, getComputedStyle(node).transitionTimingFunction]), ["0.2s", "ease-in-out"]);
@@ -976,7 +977,7 @@ test("tabs use Apple's white label colours, cap-scaled size, 318 px capsule cap 
         const home = await style("home");
         assert.deepEqual([home.duration, home.easing], ["0.18s", "ease-in-out"], "losing selection without focus eases over 0.18 s");
         await tv.page.locator('[data-focus="home"]').focus();
-        assert.equal((await style("home")).duration, "0.32s, 0.32s, 0.32s", "a focus change springs again");
+        assert.equal((await style("home")).duration, "0.12s, 0.12s, 0.12s", "a focus change eases over 0.12 s again");
     } finally { await tv.page.context().close(); }
 });
 
@@ -997,9 +998,9 @@ for (const reduced of [false, true]) test(`the avatar keeps its white 18% disc o
         assert.deepEqual(await look(), { fill: "rgba(255, 255, 255, 0.18)", ink: "rgb(255, 255, 255)", transform: "none", ring: "0px", initial: "19.72px", weight: "600" });
         await avatar.focus();
         assert.deepEqual(await look(), { fill: "rgba(255, 255, 255, 0.18)", ink: "rgb(255, 255, 255)", transform: reduced ? "none" : "matrix(1.05, 0, 0, 1.05, 0, 0)", ring: "3px", initial: "19.72px", weight: "600" });
-        await tv.jump(250);
+        await tv.jump(120);
         const header = await tv.page.locator(".skyline-profile-header .navigation-avatar").evaluate(node => ({ fill: getComputedStyle(node).backgroundColor, ink: getComputedStyle(node).color, initial: getComputedStyle(node.querySelector(".navigation-avatar-fallback") as HTMLElement).fontSize }));
-        assert.deepEqual(header, { fill: "rgba(255, 255, 255, 0.16)", ink: "rgb(255, 255, 255)", initial: "14.96px" });
+        assert.deepEqual(header, { fill: "rgba(255, 255, 255, 0.16)", ink: "rgb(255, 255, 255)", initial: "17.68px" });
     } finally { await tv.page.context().close(); }
 });
 
@@ -1275,26 +1276,29 @@ test("Down past the last row of a multi-library picker or its flyout closes both
             assert.equal(await flyout.isVisible(), false, `${tab}: level-2 flyout closes on flyout exit`);
             assert.equal(await tabEl.getAttribute("aria-expanded"), "false");
 
-            // Enter picker -> Right into flyout -> Up from Recommended closes both panels and returns to the tab.
+            // Enter picker -> Right into flyout -> Up from Recommended returns to tab keeping preview open (B17); Back closes both.
             await tabEl.focus();
-            await tv.jump(250);
+            await tv.jump(120);
             await tv.page.keyboard.press("ArrowDown");
             await tv.page.keyboard.press("ArrowRight");
             assert.equal(await tv.focused(), "section:Recommended");
             await tv.page.keyboard.press("ArrowUp");
             assert.equal(await tv.focused(), tab, `${tab}: Up from flyout Recommended returns to the tab`);
+            assert.equal(await selector.isVisible(), true, `${tab}: level-1 picker stays open as preview`);
+            assert.equal(await flyout.isVisible(), true, `${tab}: flyout stays open with preview`);
+            await tv.remote(10009);
             assert.equal(await selector.isVisible(), false);
             assert.equal(await flyout.isVisible(), false);
         }
+        assert.equal(tv.fake.requests.length, reads, "picker navigation fetches nothing");
 
         // Control: TVProfileDropdown keeps focus on Sign Out when pressing Down past its last row.
         await tv.page.locator('[data-focus="profiles"]').focus();
-        await tv.jump(250);
+        await tv.jump(120);
         const profileRows = await selector.locator("[data-focus]").count();
         for (let step = 0; step < profileRows + 2; step++) await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "signout", "Down past Sign Out stays inside the profile menu");
         assert.equal(await selector.isVisible(), true);
-        assert.equal(tv.fake.requests.length, reads, "picker navigation fetches nothing");
 
         // Exiting downward while on a library Browse page lands on the page's controls (Sort).
         await tv.page.locator('[data-focus="movies"]').focus();
@@ -1532,7 +1536,7 @@ test("open library pickers match Apple TV: no heading, trailing tick and chevron
         await tv.page.locator('[data-view="home"]').waitFor();
         await tv.page.locator('[data-focus="for_you"]').focus();
         await tv.remote(40);
-        assert.equal(await selector.locator(".skyline-menu-header").count(), 1, "For You keeps its header untouched");
+        assert.equal(await selector.locator(".skyline-menu-header").count(), 0, "For You omits visible header (B29)");
         await tv.remote(10009);
     } finally { await tv.page.context().close(); }
 });
@@ -1738,5 +1742,387 @@ test("multi-library picker clamps to leave room for its flyout near the trailing
         assert.equal(rtl.styleLeft, "406px", "RTL multi-library panel clamps to 88 + 300 + 18");
         assert.equal(rtl.panelLeft - rtl.flyoutRight, 18, "RTL flyout keeps an 18px gap with no overlap");
         assert.equal(rtl.flyoutLeft, 88, "RTL flyout starts cleanly at the left safe area");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Batch 04 top-bar parity: dwell/switch timing, immediate flyout preview, Up preview return, Back focus, library click reset, and icons", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        const catalog = new RecommendationsCatalog();
+        const owner = catalog.households.get("p-owner");
+        assert.ok(owner);
+        owner.hidden = [];
+        owner.libraries.push(
+            { id: "15", name: "4K Movies", type: "movies", sort_order: 2 },
+            { id: "16", name: "Drama Series", type: "series", sort_order: 4 },
+        );
+        await start(tv, null, catalog, true);
+
+        const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
+        const flyout = tv.page.locator(".skyline-flyout");
+
+        // B26 + B27: 120ms dwell opens multi-library preview AND shows flyout immediately beside active library.
+        await tv.page.clock.pauseAt(await tv.page.evaluate(() => Date.now() + 1000));
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.jump(119);
+        assert.equal(await selector.isVisible(), false, "B26: dwell stays closed at 119ms");
+        await tv.jump(1);
+        assert.equal(await selector.isVisible(), true, "B26: dwell opens at 120ms");
+        await tv.page.clock.resume();
+        assert.equal(await flyout.isVisible(), true, "B27: multi-library flyout opens immediately with preview");
+        assert.equal(await tv.focused(), "movies", "preview keeps focus on the tab");
+
+        // B34: Movies rows draw film.stack instead of a clapperboard.
+        const moviesPath = await selector.locator('[data-focus="library:12"] .skyline-menu-icon path').getAttribute("d");
+        assert.equal(moviesPath, "M7 3H17M5 6H19M3 9H21V21H3ZM7 9V21M17 9V21M3 13H7M3 17H7M17 13H21M17 17H21M7 15H17", "B34: Movies library uses film.stack icon");
+
+        // B26: Sideways move from an open panel switches immediately (0ms) to Series (with flyout) and For You (headerless).
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "series");
+        assert.equal(await selector.isVisible(), true, "B26: Series panel opens immediately at 0ms");
+        assert.equal(await selector.getAttribute("aria-label"), "Series libraries");
+        assert.equal(await flyout.isVisible(), true, "B27: Series flyout opens immediately on sideways switch");
+
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "for_you");
+        assert.equal(await selector.isVisible(), true, "B26: For You opens immediately at 0ms");
+        assert.equal(await selector.getAttribute("aria-label"), "For You menu");
+        assert.equal(await selector.locator(".skyline-menu-header").count(), 0, "B29: For You has no visible header");
+
+        // B17: Up past row 0 in For You, multi-library picker, flyout, and Profile returns focus to anchor while keeping preview open.
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "watchlist");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "for_you", "B17: Up past row 0 of For You returns to For You tab");
+        assert.equal(await selector.isVisible(), true, "B17: For You stays open as preview");
+
+        await tv.remote(37); // Series (immediate switch)
+        await tv.remote(40); // library:13
+        assert.equal(await tv.focused(), "library:13");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "series", "B17: Up past row 0 of library picker returns to Series tab");
+        assert.equal(await selector.isVisible(), true, "B17: library picker stays open as preview");
+        assert.equal(await flyout.isVisible(), true, "B17+B27: flyout stays open with preview");
+
+        await tv.remote(40); // library:13
+        await tv.remote(39); // section:Recommended
+        assert.equal(await tv.focused(), "section:Recommended");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "series", "B17: Up past flyout row 0 returns to Series tab");
+        assert.equal(await selector.isVisible(), true, "B17: library picker stays open after flyout Up");
+        assert.equal(await flyout.isVisible(), true, "B17: flyout stays open after flyout Up");
+        await tv.remote(10009);
+        assert.equal(await selector.isVisible(), false, "Back closes preview");
+
+        // B19: Down on Profile avatar after Back still opens Profile menu on History; Up past row 0 keeps preview open.
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        await tv.jump(120);
+        assert.equal(await selector.isVisible(), true, "B26: Profile dwell opens at 120ms");
+        await tv.remote(10009);
+        assert.equal(await selector.isVisible(), false, "Back closes Profile menu");
+        await tv.jump(250);
+        assert.equal(await selector.isVisible(), false, "Back suppresses auto-dwell");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "history", "B19: Down on Profile avatar after Back still opens on History");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "profiles", "B17: Up past History returns to avatar");
+        assert.equal(await selector.isVisible(), true, "B17: Profile menu stays open as preview");
+        await tv.remote(10009);
+
+        // B20: Clicking a library row resets Browse/Collections to Recommended while clicking the tab preserves it.
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(40);
+        await tv.remote(39); // section:Recommended
+        await tv.remote(40); // section:browse
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator(".browse.library-browse").waitFor();
+        await tv.page.locator('[data-focus="home"]').click();
+        await tv.page.locator('.browse[data-view="home"]').waitFor();
+        await tv.page.locator('[data-focus="movies"]').click();
+        await tv.page.locator(".browse.library-browse").waitFor();
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "library:12");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('.browse[data-view="library:12"] .skyline-marquee').waitFor();
+        assert.equal(await tv.page.locator(".browse.library-browse").count(), 0, "B20: clicking library row resets Browse to Recommended");
+
+        // B18: Back while focused in top bar on a non-Home tab switches to Home and keeps focus on the Home tab.
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(10009);
+        await tv.page.locator('.browse[data-view="home"]').waitFor();
+        assert.equal(await tv.focused(), "home", "B18: Back on Movies tab switches to Home keeping focus on Home tab");
+
+        // B33: Back from a non-Home bar item on a personal root over Home moves focus to Home tab first.
+        await tv.page.locator('[data-focus="for_you"]').focus();
+        await tv.remote(40);
+        await tv.page.locator('[data-focus="watchlist"]').click();
+        await tv.page.locator('.browse[data-view="personal:watchlist"]').waitFor();
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "home", "B33: first Back from non-Home bar item on Watchlist moves to Home tab");
+        assert.equal(await tv.page.locator('.browse[data-view="personal:watchlist"]').count(), 1, "B33: Watchlist stays open until Back on Home tab");
+        await tv.remote(10009);
+        await tv.page.locator('.browse[data-view="home"]').waitFor();
+        assert.equal(await tv.focused(), "home", "B33: second Back on Home tab pops Watchlist back to Home");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Batch 04 top-bar parity: Profile header 52px + normal-case multi-account subtitle, Add Profile icon & open refresh, and scaled header", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        const catalog = new RecommendationsCatalog();
+        await tv.page.evaluate(() => { window.browseHarness.offerAddProfile = true; });
+        await start(tv, null, catalog, true);
+        await tv.page.evaluate(() => { window.browseHarness.seedServerName("Living Room Silo"); });
+
+        // Single account on server: normal-case server display name without " · <username>".
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        await tv.jump(120);
+        assert.equal(await tv.page.locator(".skyline-profile-server").textContent(), "Living Room Silo", "B30: single account shows plain normal-case server name");
+        await tv.remote(10009);
+
+        // Seed a second account on the same server so multi-account subtitle activates ("<server> · <username>"),
+        // and set 1 cached profile with room for more so Add Profile renders before the open-time /profiles refresh resolves.
+        await tv.page.evaluate(() => {
+            window.browseHarness.seedAdditionalAccount("guest");
+            window.browseHarness.setCachedProfileCount(1, 4);
+        });
+        const heldProfiles = tv.fake.hold("/profiles", true);
+        const profileReadsBefore = tv.fake.requests.filter(r => r.path === "/profiles").length;
+
+        // Open Profile dropdown: check B30 (52px avatar, 19pt proportional 75% normal-case server · username) and B31 (Add Profile icon + /profiles refresh).
+        await tv.page.locator('[data-focus="home"]').focus();
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        await tv.jump(120);
+        const header = await tv.page.locator(".skyline-profile-header").evaluate(node => {
+            const avatar = node.querySelector<HTMLElement>(".navigation-avatar")!;
+            const server = node.querySelector<HTMLElement>(".skyline-profile-server")!;
+            const css = getComputedStyle(server);
+            const aBox = avatar.getBoundingClientRect();
+            return {
+                avatarSize: [Math.round(aBox.width), Math.round(aBox.height)],
+                serverText: server.textContent,
+                serverFont: css.fontFamily.split(",")[0]?.replace(/"/g, ""),
+                serverSize: parseFloat(css.fontSize),
+                serverColor: css.color,
+            };
+        });
+        assert.deepEqual(header.avatarSize, [52, 52], "B30: Profile dropdown avatar is 52x52");
+        assert.equal(header.serverText, "Living Room Silo · laura", "B30: multi-account server line appends ' · <username>'");
+        assert.equal(header.serverFont, "Inter", "B30: server line uses proportional UI font");
+        assert.ok(Math.abs(header.serverSize - 19 * 0.9685) < 0.05, `B30: server font size ${header.serverSize}`);
+        assert.equal(header.serverColor, "rgba(255, 255, 255, 0.75)", "B30: server line is white at 75%");
+
+        const addProfileIcon = await tv.page.locator('.skyline-selector [data-focus="add-profile"] svg').evaluate(svg => ({
+            filled: svg.classList.contains("skyline-menu-icon-filled"),
+            paths: [...svg.querySelectorAll("path")].map(p => p.getAttribute("d")),
+        }));
+        assert.equal(addProfileIcon.filled, true, "B31: Add Profile icon uses filled SF glyph style");
+        assert.equal(addProfileIcon.paths.length, 2, "B31: Add Profile draws person body + plus badge");
+        assert.notEqual(
+            addProfileIcon.paths[0],
+            "M4.2 2.1A4.3 4.3 0 1 1 4.2 10.7 4.3 4.3 0 0 1 4.2 2.1ZM18.5 .8A5.3 5.3 0 1 1 18.5 11.4 5.3 5.3 0 0 1 18.5 .8ZM-3.7 20.2C-3.7 16.3 0 13.2 4.2 13.2C6.2 13.2 8 13.8 9.4 14.9C7.8 16.6 6.9 18.4 6.9 20.2V22.2H-1.7Q-3.7 22.2 -3.7 20.2ZM8.3 20.2C8.3 16 13 12.7 18 12.7S27.7 16 27.7 20.2Q27.7 22.2 25.7 22.2H10.3Q8.3 22.2 8.3 20.2Z",
+            "B31: Add Profile uses person.fill.badge.plus instead of person.2.fill",
+        );
+
+        // B31: opening Profile dropdown refreshes /profiles and updates Add Profile -> Switch Profile once the 2-profile list lands.
+        await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/profiles").length > profileReadsBefore, "B31: opening Profile menu refreshes /profiles");
+        heldProfiles.release();
+        await tv.page.locator('.skyline-selector [data-focus="switch-profile"]').waitFor();
+
+        // B30 text scaling (1.5x): Profile header grows without clipping title or multi-account server subtitle.
+        await tv.page.addStyleTag({
+            content: `
+                .skyline-profile-title { font-size: 36px !important; }
+                .skyline-profile-server { font-size: 28px !important; }
+            `,
+        });
+        const scaledProfile = await tv.page.locator(".skyline-profile-header").evaluate(node => {
+            const title = node.querySelector<HTMLElement>(".skyline-profile-title")!;
+            const server = node.querySelector<HTMLElement>(".skyline-profile-server")!;
+            return {
+                titleUnclipped: title.scrollHeight <= title.clientHeight + 1,
+                serverUnclipped: server.scrollHeight <= server.clientHeight + 1,
+                noOverlap: title.getBoundingClientRect().bottom <= server.getBoundingClientRect().top + 0.5,
+            };
+        });
+        assert.deepEqual(scaledProfile, { titleUnclipped: true, serverUnclipped: true, noOverlap: true }, "B30: scaled Profile header stays unclipped");
+        // B31: Watch Party stays off by default; when opted in and not yet offered, opening Profile re-probes Watch Party support.
+        assert.equal(await tv.page.locator('.skyline-selector [data-focus="watch-party"]').count(), 0, "B31: Watch Party stays off by default");
+        await tv.remote(10009);
+        tv.fake.script("/watch-together/capabilities", {
+            status: 200,
+            body: { revision: "r1", state: "available", allowed: true, connection_replaced: true, socket_protocol: "silo.room.v2", staged_selection: true, selection_mode_switch: true, stop_playback: true, picker: true, lobby_ready: true, member_state: true, vote_host_override: true },
+        });
+        const playbackBase = fixture("playback_capability_available");
+        tv.fake.script("/playback/capabilities", {
+            status: 200,
+            body: { ...playbackBase, features: [...(playbackBase.features as string[]), "watch_party_coordinator_v1", "fixed_media_file_v1"] },
+        });
+        await tv.page.evaluate(() => { window.browseHarness.setExperimental("watchParty", true); });
+        const wpChecksBefore = tv.fake.requests.filter(r => r.path === "/watch-together/capabilities").length;
+        await tv.page.locator('[data-focus="home"]').focus();
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        await tv.jump(120);
+        await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/watch-together/capabilities").length > wpChecksBefore, "B31: opening Profile re-probes Watch Party when enabled");
+        await tv.page.locator('.skyline-selector [data-focus="watch-party"]').waitFor();
+        await tv.remote(10009);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Batch 04 top-bar parity: Live TV uses compact centered tab cluster before scrolling, across long labels, few tabs, RTL, and scaled text", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        tv.fake.script("/tv/capabilities", {
+            status: 200,
+            body: {
+                revision: "rev-compact-1",
+                state: "available",
+                allowed: true,
+                supported_modes: ["live", "scheduled"],
+                timeshift_window_seconds: 1800,
+                home_rows: false,
+                live_stall_reports: false,
+                live_quick_start: false,
+                live_hevc: false,
+            },
+        });
+        const catalog = new RecommendationsCatalog();
+        const owner = catalog.households.get("p-owner");
+        assert.ok(owner);
+        owner.hidden = [];
+        owner.libraries.push({ id: "300", name: "Music", type: "music", sort_order: 20 });
+        await start(tv, null, catalog, true);
+        await tv.page.locator('[data-focus="live"]').waitFor();
+
+        // Short English labels with Live TV fit at standard spacing (not compact).
+        const normal = await tv.page.evaluate(() => {
+            const tabs = document.querySelector<HTMLElement>(".skyline-tabs")!;
+            const btn = document.querySelector<HTMLElement>('.skyline-roots [data-focus="movies"]')!;
+            return {
+                compact: tabs.classList.contains("skyline-tabs-compact"),
+                gap: getComputedStyle(tabs).gap,
+                font: parseFloat(getComputedStyle(btn).fontSize),
+            };
+        });
+        assert.equal(normal.compact, false, "B32: short labels stay at standard spacing");
+        assert.equal(normal.gap, "8px");
+        assert.ok(Math.abs(normal.font - 26 * 0.9685) < 0.05);
+
+        // Long-label language width (e.g. German/Russian/Finnish) with Live TV triggers compact centered cluster before scrolling.
+        await tv.page.evaluate(() => {
+            const labels: Record<string, string> = {
+                home: "Startseite",
+                movies: "Spielfilme",
+                series: "Fernsehserien",
+                music: "Musiksammlung",
+                for_you: "Empfehlungen",
+                calendar: "Erscheinungen",
+                live: "Live-Fernsehen",
+            };
+            for (const [key, text] of Object.entries(labels)) {
+                const el = document.querySelector<HTMLElement>(`.skyline-roots [data-focus="${key}"]`);
+                if (el) el.textContent = text;
+            }
+            window.dispatchEvent(new Event("resize"));
+        });
+        const compact = await tv.page.evaluate(() => {
+            const tabs = document.querySelector<HTMLElement>(".skyline-tabs")!;
+            const roots = document.querySelector<HTMLElement>(".skyline-roots")!;
+            const btn = document.querySelector<HTMLElement>('.skyline-roots [data-focus="movies"]')!;
+            const nav = document.querySelector<HTMLElement>(".browse-nav")!.getBoundingClientRect();
+            const wordmark = document.querySelector<HTMLElement>(".skyline-wordmark")!.getBoundingClientRect();
+            const avatar = document.querySelector<HTMLElement>('[data-focus="profiles"]')!.getBoundingClientRect();
+            const tBox = tabs.getBoundingClientRect();
+            const cs = getComputedStyle(btn);
+            return {
+                compact: tabs.classList.contains("skyline-tabs-compact"),
+                gap: getComputedStyle(tabs).gap,
+                rootsGap: getComputedStyle(roots).gap,
+                font: parseFloat(cs.fontSize),
+                padL: parseFloat(cs.paddingLeft),
+                scrolls: roots.scrollWidth > roots.clientWidth + 1,
+                clearsWordmark: tBox.left >= wordmark.right - 0.5,
+                clearsAvatar: tBox.right <= avatar.left + 0.5,
+                navWidth: nav.width,
+            };
+        });
+        assert.equal(compact.compact, true, "B32: long labels with Live TV shrink to compact cluster");
+        assert.equal(compact.gap, "4px", "B32: compact cluster uses 4px spacing");
+        assert.equal(compact.rootsGap, "4px", "B32: compact roots use 4px spacing");
+        assert.ok(Math.abs(compact.font - 24 * 0.9685) < 0.05, `B32: compact font ${compact.font}`);
+        assert.equal(compact.padL, 17, "B32: compact horizontal padding matches Apple 18pt (17px + 1px border)");
+        assert.equal(compact.scrolls, false, "B32: compact cluster fits without scrolling");
+        assert.equal(compact.clearsWordmark, true, "B32: compact cluster clears wordmark");
+        assert.equal(compact.clearsAvatar, true, "B32: compact cluster clears profile avatar");
+
+        // RTL keeps compact cluster centered between wordmark and avatar too.
+        await tv.page.evaluate(() => {
+            document.documentElement.dir = "rtl";
+            window.dispatchEvent(new Event("resize"));
+        });
+        const rtlCompact = await tv.page.evaluate(() => {
+            const tabs = document.querySelector<HTMLElement>(".skyline-tabs")!;
+            const roots = document.querySelector<HTMLElement>(".skyline-roots")!;
+            return { compact: tabs.classList.contains("skyline-tabs-compact"), scrolls: roots.scrollWidth > roots.clientWidth + 1 };
+        });
+        assert.deepEqual(rtlCompact, { compact: true, scrolls: false }, "B32: RTL preserves compact Live TV layout");
+
+        // Few tabs with Live TV stay centered at standard spacing (never compact, never scrolling).
+        await tv.page.evaluate(() => {
+            document.documentElement.dir = "ltr";
+            const buttons = [...document.querySelectorAll<HTMLElement>(".skyline-roots .browse-button")];
+            for (const btn of buttons) {
+                const key = btn.dataset.focus;
+                if (key !== "home" && key !== "movies" && key !== "live") btn.style.display = "none";
+                else btn.textContent = key === "home" ? "Home" : key === "movies" ? "Movies" : "Live";
+            }
+            window.dispatchEvent(new Event("resize"));
+        });
+        const fewTabs = await tv.page.evaluate(() => {
+            const tabs = document.querySelector<HTMLElement>(".skyline-tabs")!;
+            const roots = document.querySelector<HTMLElement>(".skyline-roots")!;
+            return { compact: tabs.classList.contains("skyline-tabs-compact"), wide: tabs.classList.contains("skyline-tabs-wide"), scrolls: roots.scrollWidth > roots.clientWidth + 1 };
+        });
+        assert.deepEqual(fewTabs, { compact: false, wide: true, scrolls: false }, "B32: few tabs with Live TV stay at standard centered spacing");
+
+        // Scaled text (1.35x) on many tabs triggers compact/scrolling fallback without overlapping wordmark or avatar.
+        await tv.page.evaluate(() => {
+            for (const btn of document.querySelectorAll<HTMLElement>(".skyline-roots .browse-button")) {
+                btn.style.display = "";
+                btn.style.fontSize = "35px";
+            }
+            window.dispatchEvent(new Event("resize"));
+        });
+        const scaledNav = await tv.page.evaluate(() => {
+            const tabs = document.querySelector<HTMLElement>(".skyline-tabs")!.getBoundingClientRect();
+            const wordmark = document.querySelector<HTMLElement>(".skyline-wordmark")!.getBoundingClientRect();
+            const avatar = document.querySelector<HTMLElement>('[data-focus="profiles"]')!.getBoundingClientRect();
+            return { clearsWordmark: tabs.left >= wordmark.right - 0.5, clearsAvatar: tabs.right <= avatar.left + 0.5 };
+        });
+        assert.deepEqual(scaledNav, { clearsWordmark: true, clearsAvatar: true }, "B32: scaled tab labels still clear wordmark and profile avatar");
+
+        // When even compact overflows 1536 px (very long labels on many tabs), it falls back to standard scrolling tabs.
+        await tv.page.evaluate(() => {
+            document.documentElement.dir = "ltr";
+            for (const btn of document.querySelectorAll<HTMLElement>(".skyline-roots .browse-button")) {
+                btn.style.fontSize = "";
+                btn.textContent = "Extraordinarily Long Navigation Label";
+            }
+            window.dispatchEvent(new Event("resize"));
+        });
+        const overflow = await tv.page.evaluate(() => {
+            const tabs = document.querySelector<HTMLElement>(".skyline-tabs")!;
+            const roots = document.querySelector<HTMLElement>(".skyline-roots")!;
+            return {
+                compact: tabs.classList.contains("skyline-tabs-compact"),
+                scrolls: roots.scrollWidth > roots.clientWidth + 1,
+            };
+        });
+        assert.deepEqual(overflow, { compact: false, scrolls: true }, "B32: overflowing compact falls back to standard scrolling cluster");
     } finally { await tv.page.context().close(); }
 });
